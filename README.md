@@ -57,6 +57,13 @@ apps/
   server, git provider, repo, CI/CD + reason, go-live checklist + attachment) and **Integrations**
   per environment. **Publish workflow**: Draft / Ready / Published, gated on a readiness check.
   - Projects list has free-text **search**; deleting a project cascades to its environments/integrations.
+- **Project Statuses** — a managed list (colour, order, default); each status says whether its projects'
+  sites are monitored. A status in use can't be deleted.
+- **Integrations** — every integration across all environments, read-only, with Excel import.
+- **Monitoring** — uptime (every 5 min, every 1 min while failing), SSL and DNS (hourly, Cloudflare-aware)
+  for every live environment URL; incidents for site, server and Cloudflare outages, slow sites,
+  redirects and certificate changes; alerts to **Microsoft Teams** through routes (e-mail optional). URLs and
+  webhooks go through an SSRF guard.
 
 ### JobBag (`jb_*` tables)
 
@@ -100,6 +107,11 @@ central Reminders / Notes log. Same mechanism on clients, vendors, services, pay
 
 ### Admin
 - **Users** — create directly or **invite by email** (7-day accept link), with per-module/per-app access.
+
+### Help and UI
+- **User Guide** (Help menu) — built-in pages for every module, monitoring, alerts, access and
+  troubleshooting; a guided **site tour** and task-based **Getting started** lessons.
+- Colour themes, searchable dropdowns, click-to-sort on every list, accessible dialogs and confirms.
 
 ---
 
@@ -194,6 +206,8 @@ Typecheck the web without building: `cd apps/web && npx tsc -b --noEmit`.
 
 See **testcase.md** for the manual + scripted QA checklist (API-driven smoke tests live in `qa/`,
 plus the ad-hoc checks recorded there). Run after every change.
+The developer handbook **PROJECT.md** has the full picture: architecture, data model, local setup,
+how to run the QA suites, and known limitations.
 
 ---
 

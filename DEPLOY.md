@@ -92,13 +92,20 @@ The API serves the UI from `apps/web/dist`, so the web build must exist before y
 ---
 
 ## 4. First-time database setup (creates schema + admin + RBAC; no wipe in prod)
+Only on a **brand-new, empty** database. Give the first administrator on the command line (not in
+`.env`); the password needs 12+ characters and is never printed:
 ```bash
 cd apps/api
-NODE_ENV=production npm run seed
+NODE_ENV=production SEED_ADMIN_EMAIL='<admin-email>' SEED_ADMIN_PASSWORD='<strong-password>' npm run seed
 ```
-With `NODE_ENV=production` the seed **does not drop** anything — it creates missing tables and seeds
-modules/apps/groups/permissions + the admin user.
-**Default admin:** `admin@infra-v2.local` / `Admin@123` — **change this password immediately.**
+On an empty DB this builds the full schema (all tables) once and creates that one admin. Do **not** run
+the old files in `deploy/migrations/` afterwards: the schema is already current, and some old files are
+not re-runnable (e.g. `2026-10-06-audit-entity-label.sql`). There is **no default admin in production**.
+
+On an **existing** DB, `NODE_ENV=production node dist/database/seed.js` never touches the schema or any
+user account: it only adds missing permissions and groups, and gives new admin groups to the full
+administrators (the users who hold every admin group). If it finds none it prints a WARNING; then
+assign the new groups in **Users**.
 
 ---
 
@@ -638,6 +645,73 @@ pm2 restart inframatrix --update-env
 ```
 Hard-refresh. Verify: as a user without Users access, open a project → the Developers / POC dropdowns
 list people; Dashboard shows only the modules they can read.
+
+---
+
+### Releasing site monitoring, project statuses, the User Guide and UI updates (2026-12-04, monitoring-guide)
+**What changed** (backend + web; build both). **No new packages.**
+- **Infra → Monitoring:** every live environment URL is checked (default every 5 min, every 1 min while
+  failing); SSL and DNS every hour (Cloudflare-aware). Incidents: site down, server down (≥ 50 % and ≥ 2
+  of a server's sites), Cloudflare down, slow, offsite redirect, certificate changed, DNS not on the
+  site's server, and an "is it us?" guard. Alerts go to **Microsoft Teams** (Workflows webhooks) through
+  routes (all sites, a server, a project, a site, each project's POC); e-mail alerts exist but are off by
+  default. Monitored URLs and webhooks pass an SSRF guard (public addresses, ports 80/443, redirects
+  re-checked, webhook hosts limited to Microsoft Workflows). New groups **Monitoring: Viewer / Editor / Admin**.
+- **Infra → Project Statuses:** a managed list of statuses, each with **Monitor sites** Yes/No and one
+  default. A status in use can't be deleted. Projects in a not-monitored status stop being checked and
+  their open incidents close quietly.
+- **Infra → Integrations:** a read-only list of all integrations, with Import. Imports refuse ambiguous
+  links and duplicate one-per-environment integrations, and keep JSON columns as JSON.
+- **User Guide** (Help menu): built-in pages on getting started, Infra, JobBag, lists and Excel,
+  monitoring, alerts, access and troubleshooting, plus a guided **site tour** and task-based
+  **Getting started** lessons.
+- **UI:** colour themes (top-bar theme menu), searchable dropdowns (servers by name or IP), click any
+  column header to sort, accessible dialogs and confirms (replacing browser `alert`/`confirm`), WCAG
+  contrast fixes, per-page tab titles, a dashboard refresh.
+- **Production seed is guarded** (see §4): it never syncs the schema or creates a user on an existing DB.
+
+**0. Check `MFA_ENCRYPTION_KEY` is set.** Teams webhook URLs are stored encrypted with it, and saving a
+channel is refused in production without it. This prints only a count:
+```bash
+grep -c '^MFA_ENCRYPTION_KEY=..*' apps/api/.env    # → 1
+```
+Don't generate a new key if MFA is in use: a new key breaks existing MFA secrets.
+
+**1. Back up the database** (keep the file outside the repo):
+```bash
+mysqldump -u <db-user> -p --single-transaction --routines --no-tablespaces <db-name> > ~/backup-before-monitoring-guide.sql
+```
+**2. Code, builds, migrations (in this order, all idempotent), seed, restart:**
+```bash
+cd /home/<site-user>/htdocs/inframatrix
+git pull && npm install
+npm run web:build && npm run api:build
+mysql -u <db-user> -p <db-name> < deploy/migrations/2026-11-26-site-monitoring.sql
+mysql -u <db-user> -p <db-name> < deploy/migrations/2026-11-26-fix-imported-json-text.sql
+mysql -u <db-user> -p <db-name> < deploy/migrations/2026-11-30-project-statuses.sql
+mysql -u <db-user> -p <db-name> < deploy/migrations/2026-11-30-monitoring-groups.sql
+cd apps/api && NODE_ENV=production node dist/database/seed.js && cd ../..
+pm2 restart inframatrix --update-env
+```
+- `site-monitoring` adds 7 tables; `fix-imported-json-text` turns JSON text left by earlier Excel imports
+  back into objects; `project-statuses` adds one table with 5 starting statuses and **lists projects
+  whose status is not in the list** (expect none; fix any it shows in the app); `monitoring-groups` adds
+  two outage-grouping settings (server and Cloudflare thresholds) to the alert rules; the new code needs them.
+- The seed adds the Monitoring and Project Statuses groups and gives them to the full administrators.
+- Never set `MONITOR_ALLOW_LOOPBACK` on a server: it is a dev/QA switch (ignored in production).
+
+**3. Checks** (hard-refresh the browser): health ok; in `pm2 logs inframatrix --lines 50 --nostream`
+(new lines only) the `MonitoringController` routes are mapped and there is no `tick failed`. Within two
+minutes **Infra → Monitoring** shows one row per environment URL and live sites move from Pending to Up.
+**Help → User Guide** opens. As a Monitoring Viewer the page is read-only.
+
+**4. Set up alerts** (Monitoring Admin; nothing is sent until a route exists): in Teams, on the channel →
+**••• → Workflows → "Send webhook alerts to a channel"** → copy the URL (add a co-owner to the workflow);
+then **Who gets alerts → + Add channel** → paste → **Send test**; then **+ Add route** (e.g. All sites → that channel).
+
+**Rollback:** check out the previous release, rebuild both, `pm2 restart`. Then
+`mysql -u <db-user> -p <db-name> < deploy/rollback/2026-11-26-site-monitoring.rollback.sql` drops only the
+monitoring tables. The project-statuses table is harmless to leave. Last resort: the backup from step 1.
 
 ---
 
