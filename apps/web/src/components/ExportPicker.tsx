@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useId } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { Modal } from './Modal';
+import { useToast } from './Toast';
 
 type FieldMeta = { name: string; label: string };
 type RelMeta = { key: string; label: string; cardinality: 'one' | 'many'; labelField: string | null };
@@ -143,6 +145,7 @@ export function ExportPicker({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: rootMeta } = useQuery({
     queryKey: ['/data', resource, 'fields', ''],
     queryFn: async () => (await api.get(`/data/${resource}/fields`)).data as FieldsResponse,
@@ -241,7 +244,7 @@ export function ExportPicker({
       URL.revokeObjectURL(url);
       onClose();
     } catch {
-      alert('Export failed — please try again.');
+      toast.error('Export failed — please try again.');
     } finally {
       setBusy(false);
     }
@@ -272,11 +275,11 @@ export function ExportPicker({
     saveTemplates(resource, next);
   };
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 880, width: '92vw' }} onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId} style={{ maxWidth: 880, width: '92vw' }}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>Export {title ?? resource}</h3>
+          <h3 id={titleId} style={{ marginTop: 0 }}>Export {title ?? resource}</h3>
           {ids?.length ? (
             <p className="muted" style={{ marginTop: -6, fontSize: 12.5 }}>Scoped to: {ids.length} selected record{ids.length === 1 ? '' : 's'}</p>
           ) : filter ? (
@@ -373,7 +376,6 @@ export function ExportPicker({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

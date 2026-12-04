@@ -12,7 +12,9 @@ const Users = lazy(() => import('./pages/Users'));
 const Security = lazy(() => import('./pages/Security'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
+const MonitoringPage = lazy(() => import('./pages/MonitoringPage'));
 const ActivityLogPage = lazy(() => import('./pages/ActivityLogPage'));
+const GuidePage = lazy(() => import('./pages/GuidePage'));
 const CrudPage = lazy(() => import('./components/CrudPage'));
 import { RESOURCES } from './modules/resources';
 
@@ -46,10 +48,13 @@ export default function App() {
         <Route path="infra/projects" element={<ProjectsPage />} />
         <Route path="infra/environments" element={<EnvironmentsRedirect />} />
         <Route path="jobbag/notifications" element={<NotificationsPage />} />
+        <Route path="infra/monitoring" element={<MonitoringPage />} />
+        <Route path="guide" element={<GuidePage />} />
+        <Route path="guide/:section/:topic" element={<GuidePage />} />
         {/* key per resource: each list gets its own CrudPage, so search / Quick filter / group-by /
             selection don't carry over when you switch menu items */}
         {RESOURCES
-          .filter((r) => !(r.module === 'infra' && (r.key === 'projects' || r.key === 'environments')) && !(r.module === 'jobbag' && r.key === 'notifications'))
+          .filter((r) => !(r.module === 'infra' && (r.key === 'projects' || r.key === 'environments' || r.key === 'monitoring')) && !(r.module === 'jobbag' && r.key === 'notifications'))
           .map((r) => (
             <Route key={r.endpoint} path={`${r.module}/${r.key}`} element={<CrudPage key={r.endpoint} config={r} />} />
           ))}

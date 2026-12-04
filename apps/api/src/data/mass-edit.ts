@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { In, type DataSource, type EntityManager, type EntityMetadata, type ObjectLiteral } from 'typeorm';
 import type { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
 import type { AppAbility } from '../common/casl/ability.factory';
-import { RESOURCE_ENTITIES, RESOURCE_ENUMS } from './registry';
+import { RESOURCE_ENTITIES, resourceEnums } from './registry';
 import { canReadEntity } from './entity-access';
 import { kindOf, SPECIAL } from './search';
 import { User } from '../users/entities/user.entity';
@@ -214,7 +214,7 @@ export class MassEdit {
       if (!exists) bad(`${label}: that record doesn't exist.`);
       return id;
     }
-    const list = RESOURCE_ENUMS[resource]?.[col.propertyName];
+    const list = (await resourceEnums(m, resource))[col.propertyName];
     switch (kindOf(col)) {
       case 'string': {
         if (typeof value !== 'string' && typeof value !== 'number') bad(`${label}: expected text.`);

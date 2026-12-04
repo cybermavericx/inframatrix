@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import { fmtDate } from '../lib/dates';
 import { useToast } from './Toast';
 import { ActivityHistoryModal } from './ActivityLogView';
+import { useConfirm } from './Confirm';
 
 interface AuditEntry {
   id: number; createdAt: string; action: string;
@@ -50,6 +51,7 @@ const initial = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
  * from /audit. Authors can edit/delete their own notes; edits and deletes show up in the change-log. */
 export function ActivityPanel({ parentType, parentId, canEdit }: { parentType: string; parentId: number; canEdit: boolean }) {
   const qc = useQueryClient();
+  const ask = useConfirm();
   const toast = useToast();
   const [note, setNote] = useState('');
   const [editingNote, setEditingNote] = useState<{ id: number; body: string } | null>(null);
@@ -145,7 +147,7 @@ export function ActivityPanel({ parentType, parentId, canEdit }: { parentType: s
                     <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
                       {it.note.canEdit && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingNote({ id: it.note.id, body: it.body })}>Edit</button>}
                       {it.note.canDelete && <button type="button" className="btn btn-ghost btn-sm" disabled={del.isPending}
-                        onClick={() => { if (confirm('Delete this note? Its text stays in the change history.')) del.mutate(it.note.id); }}>Delete</button>}
+                        onClick={async () => { if (await ask({ message: 'Delete this note? Its text stays in the change history.', danger: true, confirmLabel: 'Delete' })) del.mutate(it.note.id); }}>Delete</button>}
                     </span>
                   )}
                 </div>

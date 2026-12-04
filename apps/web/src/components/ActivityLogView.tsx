@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { fmtDate } from '../lib/dates';
+import { SmartSelect } from './SearchSelect';
+import { Modal } from './Modal';
 
 export interface LogRow {
   id: number; createdAt: string; entityType: string; entityId: number; entityLabel?: string | null;
@@ -110,10 +112,8 @@ export function ActivityLogView({ entityType, entityId }: { entityType?: string;
           value={q} onChange={(e) => setQ(e.target.value)} />
         <input className="input" style={{ width: 160 }} placeholder="Changed by…" value={author} onChange={(e) => setAuthor(e.target.value)} />
         {global && (
-          <select className="input" style={{ width: 160 }} value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-            <option value="">All record types</option>
-            {Object.entries(ENTITY_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
+          <SmartSelect style={{ width: 200 }} ariaLabel="Record type" emptyLabel="All record types" value={type} onChange={(v) => { setType(v); setPage(1); }}
+            options={Object.entries(ENTITY_TYPE_LABELS).map(([k, v]) => ({ value: k, label: v }))} />
         )}
         <label className="muted" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, margin: 0 }}>
           From <input className="input" type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
@@ -186,18 +186,17 @@ export function ActivityLogView({ entityType, entityId }: { entityType?: string;
 /** A record's full history in a wide popup. Portaled to <body> so it opens correctly even from inside
  *  another popup (the record detail) instead of being clipped/offset by its container. */
 export function ActivityHistoryModal({ title, entityType, entityId, onClose }: { title: string; entityType: string; entityId: number; onClose: () => void }) {
+  const titleId = useId();
   return createPortal(
-    <div className="modal-backdrop" style={{ zIndex: 80 }} onClick={onClose}>
-      <div className="modal" style={{ width: 'min(1100px, 100%)' }} onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId} style={{ width: 'min(1100px, 100%)' }} backdropStyle={{ zIndex: 80 }}>
         <div className="card-body">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-            <h3 style={{ margin: 0 }}>History — {title}</h3>
+            <h3 id={titleId} style={{ margin: 0 }}>History — {title}</h3>
             <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
           </div>
           <ActivityLogView entityType={entityType} entityId={entityId} />
         </div>
-      </div>
-    </div>,
+      </Modal>,
     document.body,
   );
 }

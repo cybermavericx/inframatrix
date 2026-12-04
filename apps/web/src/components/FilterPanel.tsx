@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import {
@@ -7,6 +7,8 @@ import {
 } from '../lib/serverFilter';
 import { ValueSuggest } from './ValueSuggest';
 import { optionLabel } from '../lib/labels';
+import { SmartSelect } from './SearchSelect';
+import { Modal } from './Modal';
 
 // The server-side Filter + Group-by panel (phase 4), one for every list. Driven by
 // GET /data/:resource/fields: every field of the record and of its related records (any depth the API
@@ -128,9 +130,8 @@ function ValueInput({ r, resource, path, onChange }: { r: RuleDraft; resource: s
   }
   if (opts?.length && (r.operator === 'eq' || r.operator === 'neq')) {
     return (
-      <select className="input" style={{ flex: 1 }} value={String(r.value ?? '')} onChange={(e) => onChange(e.target.value)}>
-        <option value="">—</option>{opts.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}
-      </select>
+      <SmartSelect style={{ flex: 1 }} ariaLabel="Value" emptyLabel="—" value={String(r.value ?? '')} onChange={(v) => onChange(v)}
+        options={opts.map((o) => ({ value: o, label: optionLabel(o) }))} />
     );
   }
   const placeholder = r.kind === 'version' ? 'e.g. 8.3.36 or 8.3' : '';
@@ -241,11 +242,11 @@ export function FilterPanel({ resource, initial, onApply, onClose }: {
     onClose();
   };
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 900 }}>
+    <Modal onClose={onClose} titleId={titleId} style={{ maxWidth: 900 }}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>Filter &amp; group</h3>
+          <h3 id={titleId} style={{ marginTop: 0 }}>Filter &amp; group</h3>
           <div style={{ marginBottom: 10, fontSize: 14 }}>
             Match{' '}
             <select className="input" style={{ width: 'auto', display: 'inline-block', padding: '2px 8px' }} value={op} onChange={(e) => setOp(e.target.value as 'and' | 'or')}>
@@ -321,7 +322,6 @@ export function FilterPanel({ resource, initial, onApply, onClose }: {
             {initial && <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={() => { onApply(null); onClose(); }}>Clear</button>}
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

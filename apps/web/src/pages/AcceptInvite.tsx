@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 export default function AcceptInvite() {
+  usePageTitle('Accept invite');
   const { token } = useParams();
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -50,8 +52,8 @@ export default function AcceptInvite() {
         <p className="muted" style={{ textAlign: 'center', marginTop: 0, marginBottom: 20 }}>
           Accept your invitation{data.email ? ` — ${data.email}` : ''}
         </p>
-        <div className="field"><label>Your name</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></div>
-        <div className="field"><label>Set a password</label><input className="input" type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="invite-your-name">Your name</label><input id="invite-your-name" className="input" value={name} onChange={(e) => setName(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="invite-set-a-password">Set a password</label><input id="invite-set-a-password" className="input" type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
         {err && <div className="error-text">{err}</div>}
         <button className="btn btn-primary" style={{ width: '100%', marginTop: 6 }} disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
       </form>

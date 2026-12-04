@@ -6,6 +6,7 @@
  *  access to, so an unrecognised type should fail closed, not open. */
 export const ENTITY_RESOURCE: Record<string, string> = {
   project: 'infra.projects',
+  project_status: 'infra.project-statuses',
   server: 'infra.servers',
   environment: 'infra.environments',
   git_provider: 'infra.git-providers',
@@ -18,4 +19,9 @@ export const ENTITY_RESOURCE: Record<string, string> = {
   vendor_service: 'jobbag.vendor-services',
   payment: 'jobbag.payments',
   job: 'jobbag.jobs',
+  // site monitoring: per-site overrides (keyed by environment id) and the global alert rules (id 1)
+  monitor_site: 'infra.monitoring',
+  monitor_settings: 'infra.monitoring',
+  monitor_channel: 'infra.monitoring',
+  monitor_route: 'infra.monitoring',
 };

@@ -1,4 +1,5 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { GuideLink } from '../components/GuideLink';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, useId } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
@@ -20,8 +21,13 @@ import type { RelatedPanelDef } from '../components/RelatedPanel';
 import type { FieldDef } from '../modules/resources';
 import { computeFieldFlags, computeIntegrationFlags, fixedList, type IntegrationTypeField } from '../lib/integrationFlags';
 import { optionLabel } from '../lib/labels';
+import { useProjectStatuses, statusBadge, type ProjectStatusOption } from '../lib/projectStatuses';
 import { runLimited } from '../lib/concurrency';
 import { CellText } from '../components/CellText';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { Modal } from '../components/Modal';
+import { useConfirm } from '../components/Confirm';
+import { SortTh } from '../components/SortTh';
 
 type Row = Record<string, unknown>;
 
@@ -54,6 +60,29 @@ const PROJECT_COLS = [
 const PROJECT_COL_LABELS: Record<string, string> = Object.fromEntries(PROJECT_COLS.map((c) => [c.key, c.label]));
 // Module-level so useListView gets the same arrays every render and its memos hold.
 const PROJECT_LIST_FIELDS: FieldDef[] = projectFields.filter((f) => f.name !== 'developerIds');
+
+/** The project fields with Status read from the managed list (Infra → Project statuses), so a new or
+ *  renamed status shows everywhere at once. Falls back to the built-in list until it has loaded, and
+ *  keeps a project's current value selectable even if it isn't in the list. */
+function useProjectFields(current?: unknown) {
+  const { data: statuses } = useProjectStatuses();
+  return useMemo(() => {
+    const list = statuses ?? [];
+    const byKey = new Map(list.map((s) => [s.key, s]));
+    if (!list.length) return { fields: projectFields, listFields: PROJECT_LIST_FIELDS, byKey, defaultKey: 'active' };
+    const keys = list.map((s) => s.key);
+    const cur = current == null ? '' : String(current);
+    if (cur && !byKey.has(cur)) keys.push(cur);
+    const status: FieldDef = { ...projectFields[1], options: keys, optionLabels: Object.fromEntries(list.map((s) => [s.key, s.name])) };
+    const fields = projectFields.map((f) => (f.name === 'status' ? status : f));
+    return {
+      fields,
+      listFields: fields.filter((f) => f.name !== 'developerIds'),
+      byKey,
+      defaultKey: (list.find((s) => s.isDefault) ?? list[0]).key,
+    };
+  }, [statuses, current]);
+}
 // URL column filter (?publishState=ready …): array-aware, since envTypes etc. are arrays per project.
 const matchesFilter = (val: unknown, want: string) => (Array.isArray(val)
   ? val.some((x) => String(x).toLowerCase() === want.toLowerCase())
@@ -113,6 +142,7 @@ const stateBadge = (s: string) => (s === 'published' ? 'badge badge-green' : s =
 /* ---------------- Integrations (inside an environment) ---------------- */
 function IntegrationsManager({ environmentId, canEdit }: { environmentId: number; canEdit: boolean }) {
   const qc = useQueryClient();
+  const ask = useConfirm();
   const toast = useToast();
   const [editing, setEditing] = useState<Row | null>(null);
   const { data: all = [] } = useQuery({ queryKey: ['/infra/integrations'], queryFn: async () => (await api.get('/infra/integrations')).data as Row[] });
@@ -197,8 +227,8 @@ function IntegrationsManager({ environmentId, canEdit }: { environmentId: number
           <div key={String(r.id)} style={{ fontSize: 13, margin: '4px 0', display: 'flex', gap: 8, alignItems: 'center' }}>
             <span>{String(rType?.name ?? '—')} — {summary}</span>
             {flags.length > 0 && <span title={flags.join('\n')} className="error-text" style={{ cursor: 'help' }}>⚠ {flags.length}</span>}
-            {canEdit && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing({ ...r })}>edit</button>}
-            {canEdit && <button type="button" className="btn btn-danger btn-sm" disabled={del.isPending} onClick={() => { if (confirm('Delete this integration?')) del.mutate(r.id); }}>del</button>}
+            {canEdit && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing({ ...r })}>Edit</button>}
+            {canEdit && <button type="button" className="btn btn-danger btn-sm" disabled={del.isPending} onClick={async () => { if (await ask({ message: 'Delete this integration?', danger: true, confirmLabel: 'Delete' })) del.mutate(r.id); }}>Delete</button>}
           </div>
         );
       })}
@@ -215,8 +245,9 @@ function IntegrationsManager({ environmentId, canEdit }: { environmentId: number
               // the list is offered as suggestions; any other value still saves and is flagged (dashboard "Flagged")
               return (
                 <div key={cf.key} className="field" style={{ marginTop: 8 }}>
-                  <label>{cf.label}</label>
+                  <label htmlFor={`project-cf-${cf.key}`}>{cf.label}</label>
                   <input
+                    id={`project-cf-${cf.key}`}
                     className="input"
                     list={list.length ? listId : undefined}
                     value={val}
@@ -240,6 +271,7 @@ function IntegrationsManager({ environmentId, canEdit }: { environmentId: number
 /* ---------------- Environments (inside a project) ---------------- */
 function EnvironmentsManager({ projectId, canEdit }: { projectId: number; canEdit: boolean }) {
   const qc = useQueryClient();
+  const ask = useConfirm();
   const toast = useToast();
   const [editing, setEditing] = useState<Row | null>(null);
   const [viewing, setViewing] = useState<Row | null>(null);
@@ -278,7 +310,7 @@ function EnvironmentsManager({ projectId, canEdit }: { projectId: number; canEdi
       if (!row.checklistSubmittedDate) missing.push('submitted date');
       if (!row.checklistSubmittedVersion) missing.push('version');
       if (missing.length) {
-        alert(`The go-live checklist is marked as completed but is missing: ${missing.join(', ')}.\n\nPlease fill these before saving (or untick "checklist completed").`);
+        toast.error(`The go-live checklist is marked as completed but is missing: ${missing.join(', ')}.\n\nPlease fill these before saving (or untick "checklist completed").`);
         return;
       }
     }
@@ -311,7 +343,7 @@ function EnvironmentsManager({ projectId, canEdit }: { projectId: number; canEdi
               <span style={{ marginLeft: 'auto' }} />
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setViewing({ ...env })}>View</button>
               {canEdit && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(editing && editing.id === env.id ? null : { ...env })}>{editing && editing.id === env.id ? 'Close' : 'Edit'}</button>}
-              {canEdit && <button type="button" className="btn btn-danger btn-sm" onClick={() => { if (confirm('Delete this environment?')) del.mutate(env.id); }}>Delete</button>}
+              {canEdit && <button type="button" className="btn btn-danger btn-sm" onClick={async () => { if (await ask({ message: 'Delete this environment?', danger: true, confirmLabel: 'Delete' })) del.mutate(env.id); }}>Delete</button>}
             </div>
             {editing && editing.id === env.id && (
               <>
@@ -356,9 +388,11 @@ function EnvironmentsManager({ projectId, canEdit }: { projectId: number; canEdi
 /* ---------------- Project editor (tabs) ---------------- */
 function ProjectEditor({ initial, canEdit, onClose, initialTab = 'overview' }: { initial: Row; canEdit: boolean; onClose: () => void; initialTab?: 'overview' | 'environments' }) {
   const qc = useQueryClient();
+  const ask = useConfirm();
   const toast = useToast();
   const { ability } = useAuth();
   const [proj, setProj] = useState<Row>(initial);
+  const { fields: editFields } = useProjectFields(proj.status);
   const [tab, setTab] = useState<'overview' | 'environments' | 'notes'>(initialTab);
   const [err, setErr] = useState('');
   const id = proj.id as number | undefined;
@@ -394,16 +428,16 @@ function ProjectEditor({ initial, canEdit, onClose, initialTab = 'overview' }: {
     onError: (e) => toast.error(apiErr(e)),
   });
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ width: 'min(920px, 100%)' }}>
+    <Modal onClose={onClose} titleId={titleId} style={{ width: 'min(920px, 100%)' }}>
       <div className="card-body">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <h3 style={{ margin: 0 }}>{id ? 'Edit project' : 'New project'}</h3>
+          <h3 id={titleId} style={{ margin: 0 }}>{id ? 'Edit project' : 'New project'}</h3>
           {id && <span className={stateBadge(state)}>{state}</span>}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             {id && canEdit && !isPublished && <button className="btn btn-primary btn-sm" disabled={state !== 'ready' || publish.isPending} title={state !== 'ready' ? 'Complete required fields to publish' : ''} onClick={() => publish.mutate()}>{publish.isPending ? 'Publishing…' : 'Publish'}</button>}
-            {id && canEdit && isPublished && <button className="btn btn-ghost btn-sm" disabled={revert.isPending} onClick={() => { if (confirm('Revert to draft?')) revert.mutate(); }}>Revert to Draft</button>}
+            {id && canEdit && isPublished && <button className="btn btn-ghost btn-sm" disabled={revert.isPending} onClick={async () => { if (await ask({ message: 'Revert to draft?', danger: true, confirmLabel: 'Revert' })) revert.mutate(); }}>Revert to Draft</button>}
             <button className="btn btn-ghost btn-sm" onClick={onClose}>Close</button>
           </div>
         </div>
@@ -424,7 +458,7 @@ function ProjectEditor({ initial, canEdit, onClose, initialTab = 'overview' }: {
             : <p className="muted">Save the project first, then add notes here.</p>
         ) : tab === 'overview' ? (
           <>
-            <RecordForm fields={projectFields} value={proj} onChange={(n, v) => setProj((p) => ({ ...p, [n]: v }))} />
+            <RecordForm fields={editFields} value={proj} onChange={(n, v) => setProj((p) => ({ ...p, [n]: v }))} />
             {err && <div className="error-text">{err}</div>}
             {canEdit && <button className="btn btn-primary" onClick={() => save.mutate()} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save project'}</button>}
           </>
@@ -434,8 +468,7 @@ function ProjectEditor({ initial, canEdit, onClose, initialTab = 'overview' }: {
           <p className="muted">Save the project first, then add its environments here.</p>
         )}
       </div>
-      </div>
-    </div>
+      </Modal>
   );
 }
 
@@ -444,6 +477,7 @@ function ProjectEditor({ initial, canEdit, onClose, initialTab = 'overview' }: {
 // environment (?by=hosting — the Environments list: filter, group by server, mass edit). Switching
 // view clears the filter, since the two lists have different fields.
 export default function ProjectsPage() {
+  usePageTitle('Projects');
   const { ability } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const canHosting = ability.can('read', 'infra.environments');
@@ -452,7 +486,7 @@ export default function ProjectsPage() {
   return (
     <div>
       {(canHosting || byHosting) && (
-        <div className="tabs" style={{ marginBottom: 12 }} role="tablist" aria-label="Projects view">
+        <div className="tabs" style={{ marginBottom: 12 }} role="tablist" aria-label="Projects view" data-tour="project-views">
           <button type="button" role="tab" aria-selected={!byHosting} className={'tab' + (!byHosting ? ' active' : '')} onClick={() => show(false)}>By project</button>
           <button type="button" role="tab" aria-selected={byHosting} className={'tab' + (byHosting ? ' active' : '')} onClick={() => show(true)}>By hosting</button>
         </div>
@@ -469,16 +503,22 @@ export default function ProjectsPage() {
    do the same. Each hosting line opens the Environments tab; the checkbox, hosting cell and actions
    stop propagation so they don't also fire the row-level open. */
 type OpenTab = 'overview' | 'environments';
-const ProjectRow = memo(function ProjectRow({ p, selected, canDelete, onToggle, onOpen, onView, onDelete }: {
-  p: Row; selected: boolean; canDelete: boolean;
+const ProjectRow = memo(function ProjectRow({ p, status, selected, canDelete, onToggle, onOpen, onView, onDelete }: {
+  p: Row; status?: ProjectStatusOption; selected: boolean; canDelete: boolean;
   onToggle: (id: string) => void; onOpen: (row: Row, tab?: OpenTab) => void; onView: (row: Row) => void; onDelete: (row: Row) => void;
 }) {
   const hosting = (p.hosting as HostingItem[] | undefined) ?? [];
   return (
     <tr onClick={() => onOpen(p)} style={{ cursor: 'pointer' }}>
-      <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected} onChange={() => onToggle(String(p.id))} /></td>
+      <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${String(p.name ?? `#${String(p.id)}`)}`} checked={selected} onChange={() => onToggle(String(p.id))} /></td>
       <td><button type="button" className="link-btn" onClick={(e) => { e.stopPropagation(); onOpen(p); }}><CellText>{String(p.name ?? '')}</CellText></button></td>
-      <td>{optionLabel(p.status)}</td>
+      <td>
+        {status ? (
+          <span className={statusBadge(status.color)} title={status.monitor ? undefined : 'Monitoring skips the sites of projects in this status'}>
+            {status.name}{status.monitor ? '' : ' · not monitored'}
+          </span>
+        ) : optionLabel(p.status)}
+      </td>
       <td><CellText>{String((p.poc as Row)?.name ?? '—')}</CellText></td>
       <td><span style={{ fontSize: 12.5 }}><CellText>{((p.developerNames as string[] | undefined) ?? []).join(', ') || '—'}</CellText></span></td>
       <td><span className={stateBadge(String(p.publishState ?? 'draft'))}>{optionLabel(p.publishState ?? 'draft')}</span></td>
@@ -501,7 +541,7 @@ const ProjectRow = memo(function ProjectRow({ p, selected, canDelete, onToggle, 
           </div>
         )}
       </td>
-      <td className="row-actions" onClick={(e) => e.stopPropagation()}>
+      <td className="row-actions" data-tour="row-actions" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => onView(p)}>View</button>
         {canDelete && (
           <RowMenu label={`More actions for ${String(p.name ?? `#${String(p.id)}`)}`} items={[{
@@ -516,6 +556,8 @@ const ProjectRow = memo(function ProjectRow({ p, selected, canDelete, onToggle, 
 
 function ProjectsList() {
   const { ability } = useAuth();
+  const { fields: liveFields, listFields, byKey: statusByKey, defaultKey } = useProjectFields();
+  const ask = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
   const toast = useToast();
@@ -607,7 +649,7 @@ function ProjectsList() {
     ? listRows.filter((r) => filterEntries.every(([k, v]) => matchesFilter(getPath(r, k), v)))
     : listRows), [listRows, filterEntries]);
 
-  const view = useListView({ rows: urlFiltered, columns: PROJECT_COL_KEYS, columnLabels: PROJECT_COL_LABELS, fields: PROJECT_LIST_FIELDS, extraFilterFields: PROJECT_FILTER_EXTRAS, resource: 'infra.projects' });
+  const view = useListView({ rows: urlFiltered, columns: PROJECT_COL_KEYS, columnLabels: PROJECT_COL_LABELS, fields: listFields, extraFilterFields: PROJECT_FILTER_EXTRAS, resource: 'infra.projects' });
   const { sort, onSort, groups } = view;
   const filtered = view.rows;
 
@@ -618,13 +660,13 @@ function ProjectsList() {
 
   const onView = useCallback((row: Row) => setViewing({ ...row }), []);
   const delMutate = del.mutate;
-  const onDelete = useCallback((row: Row) => {
-    if (confirm(`Delete ${String(row.name ?? `#${String(row.id)}`)}? This cannot be undone.`)) delMutate(row.id);
-  }, [delMutate]);
+  const onDelete = useCallback(async (row: Row) => {
+    if (await ask({ message: `Delete ${String(row.name ?? `#${String(row.id)}`)}? This cannot be undone.`, danger: true, confirmLabel: 'Delete' })) delMutate(row.id);
+  }, [delMutate, ask]);
   const renderProjectRow = useCallback((p: Row) => (
-    <ProjectRow key={String(p.id)} p={p} selected={selected.has(String(p.id))} canDelete={canDelete}
+    <ProjectRow key={String(p.id)} p={p} status={statusByKey.get(String(p.status ?? ''))} selected={selected.has(String(p.id))} canDelete={canDelete}
       onToggle={toggleOne} onOpen={openProject} onView={onView} onDelete={onDelete} />
-  ), [selected, canDelete, toggleOne, openProject, onView, onDelete]);
+  ), [selected, canDelete, toggleOne, openProject, onView, onDelete, statusByKey]);
 
   if (!canRead) return <div className="card"><div className="card-body">You do not have access to Projects.</div></div>;
 
@@ -632,11 +674,12 @@ function ProjectsList() {
     <div>
       <div className="page-head">
         <h1>Projects</h1>
+        <GuideLink topic="infra/projects" />
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button className="btn btn-ghost" onClick={() => setExporting(true)}>Export</button>
           {canCreate && <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>Import</button>}
           <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={importBundle} />
-          {canCreate && <button className="btn btn-primary" data-shortcut="n" title="New project (N)" onClick={() => openProject({ status: 'active' })}>+ New project</button>}
+          {canCreate && <button className="btn btn-primary" data-tour="new" data-shortcut="n" title="New project (N)" onClick={() => openProject({ status: defaultKey })}>+ New project</button>}
         </div>
       </div>
 
@@ -659,7 +702,7 @@ function ProjectsList() {
 
       {massEditing && (
         <MassEditModal resource="infra.projects" ids={[...selected].map(Number)}
-          fields={PROJECT_LIST_FIELDS}
+          fields={listFields}
           invalidate={[['/infra/projects']]} onClose={() => setMassEditing(false)}
           onDone={() => { setMassEditing(false); setSelected(new Set()); }} />
       )}
@@ -670,7 +713,7 @@ function ProjectsList() {
       {viewing && (
         <RecordDetail
           title="Project"
-          fields={projectFields}
+          fields={liveFields}
           record={viewing}
           child={{
             title: 'Environments',
@@ -697,7 +740,7 @@ function ProjectsList() {
             {canUpdate && <button className="btn btn-ghost btn-sm" onClick={() => setMassEditing(true)}>Mass edit</button>}
             {canUpdate && <button className="btn btn-ghost btn-sm" disabled={bulk.isPending} onClick={() => bulk.mutate({ ids: [...selected], kind: 'publish' })}>Publish selected</button>}
             {canUpdate && <button className="btn btn-ghost btn-sm" disabled={bulk.isPending} onClick={() => bulk.mutate({ ids: [...selected], kind: 'revert' })}>Revert to Draft</button>}
-            {canDelete && <button className="btn btn-danger btn-sm" disabled={bulk.isPending} onClick={() => { if (confirm(`Delete ${selected.size} project(s)?`)) bulk.mutate({ ids: [...selected], kind: 'delete' }); }}>Delete selected</button>}
+            {canDelete && <button className="btn btn-danger btn-sm" disabled={bulk.isPending} onClick={async () => { if (await ask({ message: `Delete ${selected.size} project(s)?`, danger: true, confirmLabel: 'Delete' })) bulk.mutate({ ids: [...selected], kind: 'delete' }); }}>Delete selected</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
           </div>
         </div>
@@ -705,13 +748,13 @@ function ProjectsList() {
 
       <div className="card">
         <table className="table">
-          <thead><tr><th style={{ width: 36 }}><input type="checkbox" checked={allSel} onChange={toggleAll} /></th>
+          <thead><tr><th style={{ width: 36 }}><input type="checkbox" aria-label="Select all" checked={allSel} onChange={toggleAll} /></th>
             {PROJECT_COLS.map((c) => (
               <Fragment key={c.key}>
-                <th onClick={() => onSort(c.key)} style={{ cursor: 'pointer', userSelect: 'none' }} title="Click to sort">
-                  {c.label}{sort?.col === c.key ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
-                </th>
-                {c.key === 'poc.name' && <th>Developers</th>}
+                <SortTh col={c.key} sort={sort} onSort={onSort} data-tour={c.key === 'status' ? 'status-col' : undefined}>
+                  {c.label}
+                </SortTh>
+                {c.key === 'poc.name' && <SortTh col="developerNames" sort={sort} onSort={onSort}>Developers</SortTh>}
               </Fragment>
             ))}
             <th className="col-hosting">Hosting</th>

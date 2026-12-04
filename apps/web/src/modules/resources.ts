@@ -6,6 +6,8 @@ export interface FieldDef {
   label: string;
   type?: 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'datetime-local' | 'date' | 'email' | 'ref' | 'multiref' | 'file' | 'html' | 'field-defs';
   options?: string[];
+  /** display text per option value, when it isn't derived from the value (e.g. renamed project statuses) */
+  optionLabels?: Record<string, string>;
   /** for type 'ref' / 'multiref': */
   refEndpoint?: string; // e.g. '/infra/servers'
   refLabel?: string;    // option label field, e.g. 'serverName'
@@ -62,6 +64,16 @@ export interface CrudConfig {
   search?: false;
   /** Offer Mass edit even on a readOnly list (the API still decides what can be mass-edited). */
   massEdit?: boolean;
+  /** Show Import on a readOnly list (still needs the `create` permission). New/Edit stay hidden — for
+   *  records that are edited elsewhere but loaded/updated in bulk from Excel (e.g. Integrations). */
+  allowImport?: boolean;
+  /** Fields the Export picker starts with, when they differ from the table columns (e.g. the table
+   *  shows a computed summary, but a re-importable export needs the stored fields). */
+  exportFields?: string[];
+  /** No Excel Import/Export for this list (its rules are enforced per record, e.g. Project statuses). */
+  noExcel?: boolean;
+  /** User Guide topic for this screen ("section/topic#heading"): a "How this works" link in the page head. */
+  guide?: string;
   /** Not a menu item of its own (still routed): e.g. Environments lives on Projects → By hosting. */
   hideFromNav?: boolean;
   dateRanges?: { from: string; to: string }[]; // validate "to" >= "from"
@@ -134,7 +146,7 @@ export const RESOURCES: CrudConfig[] = [
     // Every hosting across projects, for Filter & group (e.g. "CI/CD any of auto, manual", "PHP older
     // than 8.3.36 grouped by server") and Mass edit. Environments are still created/edited inside
     // their project; here they're listed, filtered and mass-edited.
-    module: 'infra', key: 'environments', title: 'Environments',
+    module: 'infra', key: 'environments', title: 'Environments', guide: 'infra/environments#by-hosting',
     resource: 'infra.environments', endpoint: '/infra/environments',
     parentType: 'environment',
     readOnly: true,
@@ -157,7 +169,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'infra', key: 'servers', title: 'Servers',
+    module: 'infra', key: 'servers', title: 'Servers', guide: 'infra/servers',
     resource: 'infra.servers', endpoint: '/infra/servers',
     parentType: 'server',
     columns: ['serverName', 'provider', 'panel', 'status', 'capacity', 'publicIp', 'amc'],
@@ -189,7 +201,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'infra', key: 'git-providers', title: 'Git Providers',
+    module: 'infra', key: 'git-providers', title: 'Git Providers', guide: 'infra/git-and-tags',
     resource: 'infra.git-providers', endpoint: '/infra/git-providers',
     parentType: 'git_provider',
     relatedPanels: [{ title: 'Activity', kind: 'activity' }],
@@ -200,7 +212,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'infra', key: 'integration-types', title: 'Integration Types',
+    module: 'infra', key: 'integration-types', title: 'Integration Types', guide: 'infra/integrations',
     resource: 'infra.integration-types', endpoint: '/infra/integration-types',
     parentType: 'integration_type',
     relatedPanels: [{ title: 'Activity', kind: 'activity' }],
@@ -213,7 +225,30 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'infra', key: 'accounts', title: 'Accounts',
+    // Every integration across all environments: list, filter, export and bulk-load from Excel.
+    // Read-only here (no New/Edit): integrations are edited in Projects → environment → Integrations,
+    // whose editor knows each type's custom fields. Import still needs the `create` permission;
+    // Delete stays Admin-only (the `delete` permission), one record at a time.
+    module: 'infra', key: 'integrations', title: 'Integrations', guide: 'infra/integrations#the-integrations-list',
+    resource: 'infra.integrations', endpoint: '/infra/integrations',
+    parentType: 'integration',
+    relatedPanels: [{ title: 'Activity', kind: 'activity' }],
+    readOnly: true,
+    allowImport: true,
+    columns: ['environment.url', 'environment.project.name', 'integrationType.name', 'account.accountName', 'keyName', 'value', 'valuesSummary'],
+    // what a re-importable export needs (matched by importUid; environment by URL, type by name)
+    exportFields: ['environment.url', 'integrationType.name', 'account.accountName', 'keyName', 'value', 'fieldValues'],
+    fields: [
+      { name: 'environmentId', label: 'Environment', type: 'ref', refEndpoint: '/infra/environments', refLabel: 'url' },
+      { name: 'integrationTypeId', label: 'Integration type', type: 'ref', refEndpoint: '/infra/integration-types', refLabel: 'name' },
+      { name: 'accountId', label: 'Account', type: 'ref', refEndpoint: '/infra/accounts', refLabel: 'accountName' },
+      { name: 'keyName', label: 'Key name' },
+      { name: 'value', label: 'Value' },
+      { name: 'valuesSummary', label: 'Values' },
+    ],
+  },
+  {
+    module: 'infra', key: 'accounts', title: 'Accounts', guide: 'infra/integrations#2-accounts',
     resource: 'infra.accounts', endpoint: '/infra/accounts',
     parentType: 'account',
     relatedPanels: [{ title: 'Activity', kind: 'activity' }],
@@ -225,7 +260,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'infra', key: 'tags', title: 'Tags',
+    module: 'infra', key: 'tags', title: 'Tags', guide: 'infra/git-and-tags#tags-flags',
     resource: 'infra.tags', endpoint: '/infra/tags',
     // The reusable flag catalogue. Tags are attached to records from each record's detail view;
     // this screen manages the master list (rename, recolour, retire).
@@ -237,12 +272,36 @@ export const RESOURCES: CrudConfig[] = [
       { name: 'description', label: 'Description', type: 'textarea' },
     ],
   },
+  {
+    module: 'infra', key: 'project-statuses', title: 'Project Statuses', guide: 'infra/project-statuses',
+    resource: 'infra.project-statuses', endpoint: '/infra/project-statuses',
+    // The statuses a project can have. "Monitor sites = No" stops Monitoring checking (and alerting
+    // for) the sites of projects in that status. A status any project uses cannot be deleted.
+    columns: ['name', 'key', 'monitor', 'color', 'sortOrder', 'isDefault'],
+    badgeColumns: ['color'],
+    noExcel: true,
+    search: false,
+    fields: [
+      { name: 'name', label: 'Name' },
+      { name: 'key', label: 'Key (fixed after creation; blank = made from the name)' },
+      { name: 'monitor', label: 'Monitor sites (No = Monitoring skips this status’s projects)', type: 'checkbox' },
+      { name: 'color', label: 'Colour', type: 'select', options: ['green', 'amber', 'red', 'gray', 'blue', 'violet'] },
+      { name: 'sortOrder', label: 'Order in the list', type: 'number' },
+      { name: 'isDefault', label: 'Default for new projects', type: 'checkbox' },
+    ],
+  },
+  {
+    // rendered by MonitoringPage (uptime / SSL / DNS checks), listed here so it shows in the sidebar
+    module: 'infra', key: 'monitoring', title: 'Monitoring',
+    resource: 'infra.monitoring', endpoint: '/infra/monitoring/sites',
+    columns: [], fields: [],
+  },
   // (Environments & Integrations are managed nested inside the Project editor, not as
   //  standalone screens — avoids picking the wrong project. Invites live in the Users screen.)
 
   // ---------------- JOBBAG ----------------
   {
-    module: 'jobbag', key: 'clients', title: 'Clients',
+    module: 'jobbag', key: 'clients', title: 'Clients', guide: 'jobbag/clients-jobs',
     resource: 'jobbag.clients', endpoint: '/jobbag/clients',
     parentType: 'client',
     columns: ['name', 'email', 'phone', 'status'],
@@ -271,7 +330,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'jobbag', key: 'vendors', title: 'Vendors',
+    module: 'jobbag', key: 'vendors', title: 'Vendors', guide: 'jobbag/vendors',
     resource: 'jobbag.vendors', endpoint: '/jobbag/vendors',
     parentType: 'vendor',
     columns: ['vendorName', 'pocName', 'pocEmail', 'status'],
@@ -298,7 +357,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'jobbag', key: 'vendor-services', title: 'Vendor Services',
+    module: 'jobbag', key: 'vendor-services', title: 'Vendor Services', guide: 'jobbag/vendors#vendor-services',
     resource: 'jobbag.vendor-services', endpoint: '/jobbag/vendor-services',
     parentType: 'vendor_service',
     columns: ['vendor.vendorName', 'serviceName', 'expiryDate', 'isRenewable', 'status'],
@@ -338,7 +397,7 @@ export const RESOURCES: CrudConfig[] = [
   {
     // Service Billing was removed — a client's billing is now an `incoming` Payment (the Payment record
     // is the single link between client, service and vendor). See the client/vendor-service detail panels.
-    module: 'jobbag', key: 'payments', title: 'Payments',
+    module: 'jobbag', key: 'payments', title: 'Payments', guide: 'jobbag/payments',
     resource: 'jobbag.payments', endpoint: '/jobbag/payments',
     parentType: 'payment',
     columns: ['direction', 'vendor.vendorName', 'client.name', 'amount', 'dueDate', 'frequency', 'status'],
@@ -391,7 +450,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'jobbag', key: 'jobs', title: 'Jobs',
+    module: 'jobbag', key: 'jobs', title: 'Jobs', guide: 'jobbag/clients-jobs#jobs',
     resource: 'jobbag.jobs', endpoint: '/jobbag/jobs',
     parentType: 'job',
     columns: ['uniqueId', 'title', 'vendorService.vendor.vendorName', 'client.name', 'projectStatus'],
@@ -418,7 +477,7 @@ export const RESOURCES: CrudConfig[] = [
   {
     // Central log of every reminder (created via the "+ Add reminder" button on any record). Filter by
     // status / type / month, search any field, and Resolve (with a note) right here.
-    module: 'jobbag', key: 'reminders', title: 'Reminders',
+    module: 'jobbag', key: 'reminders', title: 'Reminders', guide: 'jobbag/reminders',
     resource: 'jobbag.reminders', endpoint: '/jobbag/reminders',
     readOnly: true,
     resolvable: true,
@@ -438,7 +497,7 @@ export const RESOURCES: CrudConfig[] = [
     ],
   },
   {
-    module: 'jobbag', key: 'reminder-groups', title: 'Reminder Groups',
+    module: 'jobbag', key: 'reminder-groups', title: 'Reminder Groups', guide: 'jobbag/reminders#reminder-groups',
     // Reuses the jobbag.reminders permission (no separate RBAC resource).
     resource: 'jobbag.reminders', endpoint: '/jobbag/reminder-groups',
     search: false,
@@ -452,7 +511,7 @@ export const RESOURCES: CrudConfig[] = [
   {
     // Log of notes added against records (via the "+ Add note" button). Created from a record's detail
     // view; deletable here. Click a row to read the full note.
-    module: 'jobbag', key: 'notes', title: 'Notes',
+    module: 'jobbag', key: 'notes', title: 'Notes', guide: 'jobbag/notes-attachments',
     resource: 'jobbag.notes', endpoint: '/jobbag/notes',
     readOnly: true,
     columns: ['parentType', 'parentId', 'body', 'authorName', 'createdAt'],
@@ -468,7 +527,7 @@ export const RESOURCES: CrudConfig[] = [
   {
     // Mail outbox: every email the system sent / stored. When no provider is configured, mails are
     // STORED here so nothing is lost — open a row to read the full rendered body.
-    module: 'jobbag', key: 'outbox', title: 'Outbox',
+    module: 'jobbag', key: 'outbox', title: 'Outbox', guide: 'jobbag/outbox',
     resource: 'jobbag.outbox', endpoint: '/jobbag/outbox',
     readOnly: true,
     columns: ['toAddr', 'subject', 'status', 'provider', 'sentAt'],

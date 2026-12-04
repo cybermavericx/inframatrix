@@ -16,6 +16,7 @@ import { computeIntegrationFlags } from './integration-fields.util';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
+import { resolveStatusKey } from './project-statuses.module';
 
 const RES = 'infra.projects';
 
@@ -80,7 +81,10 @@ export class ProjectsService extends CrudService<Project> {
   }
 
   async create(dto: DeepPartial<Project>): Promise<Project> {
-    const ids = await this.takeDeveloperIds(dto as Record<string, unknown>);
+    const d = dto as Record<string, unknown>;
+    // a status from the managed list (Infra → Project statuses); blank = the default status
+    d.status = await resolveStatusKey(this.repo.manager, d.status);
+    const ids = await this.takeDeveloperIds(d);
     const saved = await super.create(dto);
     if (ids?.length) await this.syncDevelopers(saved.id, ids, saved.name);
     return (await this.findOne(saved.id)) as Project;
@@ -88,6 +92,11 @@ export class ProjectsService extends CrudService<Project> {
 
   async update(id: number, dto: DeepPartial<Project>): Promise<Project | null> {
     const d = dto as Record<string, unknown>;
+    if ('status' in d) {
+      const key = await resolveStatusKey(this.repo.manager, d.status, false);
+      if (key) d.status = key;
+      else delete d.status; // a blank status in an edit keeps the current one
+    }
     const ids = await this.takeDeveloperIds(d);
     // a developers-only change leaves nothing for the base column update to write
     if (Object.keys(d).length) await super.update(id, dto);

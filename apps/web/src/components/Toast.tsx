@@ -21,16 +21,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const seq = useRef(0);
 
+  const timers = useRef(new Map<number, number>());
+  // What screen readers hear: the latest success/info politely, the latest error at once (role=alert).
+  const [said, setSaid] = useState<{ status: string; alert: string }>({ status: '', alert: '' });
+
   const remove = useCallback((id: number) => {
+    window.clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
     setToasts((list) => list.filter((t) => t.id !== id));
   }, []);
+
+  // errors linger longer so they can be read; success/info auto-dismiss quickly
+  const startTimer = useCallback((id: number, kind: ToastKind) => {
+    window.clearTimeout(timers.current.get(id));
+    timers.current.set(id, window.setTimeout(() => remove(id), kind === 'error' ? 6000 : 3000));
+  }, [remove]);
+  /** Hovering or focusing a toast pauses its timer, so it can be read. */
+  const pause = (id: number) => { window.clearTimeout(timers.current.get(id)); timers.current.delete(id); };
 
   const push = useCallback((kind: ToastKind, message: string) => {
     const id = ++seq.current;
     setToasts((list) => [...list, { id, kind, message }]);
-    // errors linger longer so they can be read; success/info auto-dismiss quickly
-    window.setTimeout(() => remove(id), kind === 'error' ? 6000 : 3000);
-  }, [remove]);
+    // a repeat of the same text gets a trailing no-break space so it is announced again
+    const fresh = (prev: string) => (prev === message ? `${message}\u00a0` : message);
+    setSaid((s) => (kind === 'error' ? { ...s, alert: fresh(s.alert) } : { ...s, status: fresh(s.status) }));
+    startTimer(id, kind);
+  }, [startTimer]);
 
   // push is stable (useCallback), so the api object is built once and never changes identity.
   const api = useMemo<ToastApi>(() => ({
@@ -42,11 +58,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="toast-stack" role="status" aria-live="polite">
+      <div className="sr-only" role="status" aria-live="polite">{said.status}</div>
+      <div className="sr-only" role="alert">{said.alert}</div>
+      <div className="toast-stack">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast toast-${t.kind}`} onClick={() => remove(t.id)}>
-            <span className="toast-icon">{t.kind === 'success' ? '✓' : t.kind === 'error' ? '!' : 'i'}</span>
+          <div key={t.id} className={`toast toast-${t.kind}`} onClick={() => remove(t.id)}
+            onMouseEnter={() => pause(t.id)} onMouseLeave={() => startTimer(t.id, t.kind)}
+            onFocus={() => pause(t.id)} onBlur={() => startTimer(t.id, t.kind)}>
+            <span className="toast-icon" aria-hidden="true">{t.kind === 'success' ? '✓' : t.kind === 'error' ? '!' : 'i'}</span>
             <span className="toast-msg">{t.message}</span>
+            <button type="button" className="toast-close" aria-label="Dismiss" onClick={(e) => { e.stopPropagation(); remove(t.id); }}>×</button>
           </div>
         ))}
       </div>

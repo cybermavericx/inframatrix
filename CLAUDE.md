@@ -15,4 +15,7 @@ name, domain, email, server, data or DB dump into this repo.
 - Dev seed drops the schema (`NODE_ENV !== 'production'`); on a server use
   `NODE_ENV=production node dist/database/seed.js` (additive).
 - UI changes need `npm run web:build` — the prebuilt `apps/web/dist` is served by the API on port 3035.
-- Local DB: Laragon MySQL on Windows, reached from WSL via the Windows host IP (`DB_HOST`).
+- Local DB: Laragon MySQL on Windows. With WSL mirrored networking it is `DB_HOST=127.0.0.1`
+  (older setups used the Windows host IP). Full local setup: PROJECT.md §10.
+- Site monitoring runs inside every app process: run one app per database, or two copies check and alert
+  on the same data. For the monitoring QA suite start the app with `MONITOR_ALLOW_LOOPBACK=true` (dev only).

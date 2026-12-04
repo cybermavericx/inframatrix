@@ -5,6 +5,8 @@ import { IntegrationType, type IntegrationTypeField } from './entities/integrati
 import { IntegrationFieldOption } from './entities/integration-field-option.entity';
 import { IntegrationFieldValue } from './entities/integration-field-value.entity';
 import { versionKey } from './version-key';
+import { Project } from './entities/project.entity';
+import { resolveStatusKey } from './project-statuses.module';
 
 /**
  * Technology catalog for `custom_fields` integration types (phase 3).
@@ -265,9 +267,45 @@ export async function valueStatusFor(m: EntityManager, integrationIds: number[])
  * reported (the import's usual per-row error); `after` runs once the row is written.
  */
 export function importHooks(m: EntityManager, target: unknown) {
+  if (target === Project) {
+    return {
+      // project status must be one of the managed statuses (key or name, any case); blank on a new row = default
+      before: async (
+        obj: Record<string, unknown>,
+        existing: Record<string, unknown> | null,
+      ) => {
+        if ('status' in obj || !existing) {
+          const key = await resolveStatusKey(m, obj.status, !existing);
+          if (key) obj.status = key;
+          else delete obj.status;
+        }
+      },
+      after: async () => {},
+    };
+  }
   if (target === Integration) {
     return {
       before: async (obj: Record<string, unknown>, existing: Record<string, unknown> | null) => {
+        // A NEW row (blank importUid) for a custom-fields type the environment already has would be a
+        // duplicate (e.g. importing the same file twice): those types are one per environment. Change
+        // an existing one by exporting it (with its importUid), editing and re-importing.
+        if (!existing && obj.integrationTypeId && obj.environmentId) {
+          const type = await m.findOne(IntegrationType, {
+            where: { id: Number(obj.integrationTypeId) },
+          });
+          if (type?.behavior === 'custom_fields') {
+            const dup = await m.findOne(Integration, {
+              where: {
+                environmentId: Number(obj.environmentId),
+                integrationTypeId: type.id,
+              },
+            });
+            if (dup)
+              throw new Error(
+                `this environment already has a ${type.name} integration (one per environment) — to change it, export it, edit and re-import`,
+              );
+          }
+        }
         if (!('fieldValues' in obj) && !('integrationTypeId' in obj)) return;
         const typeId = (obj.integrationTypeId ?? existing?.integrationTypeId) as number | null | undefined;
         if (!typeId) return;

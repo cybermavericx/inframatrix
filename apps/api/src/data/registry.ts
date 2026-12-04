@@ -1,4 +1,6 @@
+import type { EntityManager } from 'typeorm';
 import { Server } from '../infra/entities/server.entity';
+import { listStatuses } from '../infra/project-statuses.module';
 import { Project } from '../infra/entities/project.entity';
 import { GitProvider } from '../infra/entities/git-provider.entity';
 import { IntegrationType } from '../infra/entities/integration-type.entity';
@@ -55,14 +57,19 @@ export const RESOURCE_ENUMS: Record<string, Record<string, string[]>> = {
     status: ['active', 'maintenance', 'decommissioned'],
   },
   'infra.integration-types': {
-    behavior: ['generic_value', 'key_value', 'account_select_optional', 'custom_fields'],
+    behavior: [
+      'generic_value',
+      'key_value',
+      'account_select_optional',
+      'custom_fields',
+    ],
   },
   'infra.environments': {
     type: ['staging', 'uat', 'live'],
     cicdStatus: ['auto', 'manual', 'disabled'],
   },
   'infra.projects': {
-    status: ['active', 'on_hold', 'archived'],
+    // status: managed list (Infra → Project statuses), added by resourceEnums()
     amcStatus: ['active', 'inactive', 'internal'],
   },
   'jobbag.clients': { status: ['active', 'inactive'] },
@@ -72,11 +79,25 @@ export const RESOURCE_ENUMS: Record<string, Record<string, string[]>> = {
   },
   'jobbag.vendor-services': {
     isRenewable: YN,
-    renewableType: ['MONTHLY', 'SIX_MONTHS', 'ONE_YEAR', 'TWO_YEARS', 'MORE_THAN_TWO_YEARS'],
+    renewableType: [
+      'MONTHLY',
+      'SIX_MONTHS',
+      'ONE_YEAR',
+      'TWO_YEARS',
+      'MORE_THAN_TWO_YEARS',
+    ],
     status: ['CREATED', 'STARTED', 'EXPIRED', 'DROPPED'],
   },
   'jobbag.jobs': {
-    projectStatus: ['REQUEST_CREATED', 'QUOTE_CREATED', 'INVOICE_REQUESTED', 'INVOICE_CREATED', 'PAYMENT_RECEIVED', 'COMPLETED', 'DROPPED'],
+    projectStatus: [
+      'REQUEST_CREATED',
+      'QUOTE_CREATED',
+      'INVOICE_REQUESTED',
+      'INVOICE_CREATED',
+      'PAYMENT_RECEIVED',
+      'COMPLETED',
+      'DROPPED',
+    ],
   },
   'jobbag.payments': {
     direction: ['outgoing', 'incoming'],
@@ -93,3 +114,14 @@ export const RESOURCE_ENUMS: Record<string, Record<string, string[]>> = {
     provider: ['smtp', 'sendgrid'],
   },
 };
+
+/** RESOURCE_ENUMS plus the lists people manage in the app (project statuses), read live. */
+export async function resourceEnums(
+  m: EntityManager,
+  resource: string,
+): Promise<Record<string, string[]>> {
+  const base = { ...(RESOURCE_ENUMS[resource] ?? {}) };
+  if (resource === 'infra.projects')
+    base.status = (await listStatuses(m)).map((s) => s.key);
+  return base;
+}

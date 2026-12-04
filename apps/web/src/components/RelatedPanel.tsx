@@ -7,6 +7,8 @@ import { ReminderModal } from './ReminderModal';
 import { ResolveModal } from './ResolveModal';
 import { ExportPicker } from './ExportPicker';
 import { CellText } from './CellText';
+import { SortTh } from './SortTh';
+import { useTableSort } from '../lib/sort';
 
 type Row = Record<string, unknown>;
 
@@ -73,6 +75,7 @@ export function RelatedPanel({
   );
   const cols = panel.kind === 'reminders' ? REMINDER_COLS : (panel.columns ?? []);
   const badges = new Set(panel.kind === 'reminders' ? ['status'] : (panel.badgeCols ?? []));
+  const table = useTableSort(rows, Object.fromEntries(cols.map((c) => [c.name, (r: Row) => get(r, c.name)])));
   const cell = (r: Row, name: string) => {
     const v = get(r, name);
     if (v == null || v === '') return '';
@@ -101,9 +104,9 @@ export function RelatedPanel({
         <span className="muted" style={{ fontSize: 13 }}>None yet.</span>
       ) : (
         <table className="table" style={{ fontSize: 13 }}>
-          <thead><tr>{cols.map((c) => <th key={c.name}>{c.label}</th>)}<th style={{ width: 90 }}></th></tr></thead>
+          <thead><tr>{cols.map((c) => <SortTh key={c.name} col={c.name} sort={table.sort} onSort={table.onSort}>{c.label}</SortTh>)}<th style={{ width: 90 }}></th></tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {table.rows.map((r) => (
               <tr key={String(r.id)}>
                 {cols.map((c) => (
                   <td key={c.name}>
