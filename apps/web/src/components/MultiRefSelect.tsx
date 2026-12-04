@@ -11,13 +11,15 @@ type Row = Record<string, unknown>;
  * Reused for project developers, reminder-group members and reminder recipients.
  */
 export function MultiRefSelect({
-  endpoint, labelKey = 'name', value, onChange, placeholder = 'search…',
+  endpoint, labelKey = 'name', value, onChange, placeholder = 'search…', labelId,
 }: {
   endpoint: string;
   labelKey?: string;
   value: number[];
   onChange: (ids: number[]) => void;
   placeholder?: string;
+  /** id of the visible label, so the trigger gets an accessible name (aria-labelledby) */
+  labelId?: string;
 }) {
   const { data = [] } = useQuery({
     queryKey: [endpoint],
@@ -52,7 +54,7 @@ export function MultiRefSelect({
   return (
     <div ref={box} style={{ border: '1px solid var(--border)', borderRadius: 8, background: 'var(--bg-2)' }}>
       {/* the closed control — click anywhere on it to open/close */}
-      <div role="button" tabIndex={0} aria-expanded={open} onClick={() => setOpen((o) => !o)}
+      <div role="button" tabIndex={0} aria-expanded={open} aria-labelledby={labelId} onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen((o) => !o); } }}
         style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', minHeight: 38, cursor: 'pointer', flexWrap: 'wrap' }}>
         <div style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 4 }}>

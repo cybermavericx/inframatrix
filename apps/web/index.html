@@ -11,6 +11,22 @@
       rel="stylesheet"
     />
     <title>InfraMatrix</title>
+    <!-- Apply the saved colour theme before the first paint (no flash). Same rules as src/lib/theme.ts. -->
+    <script>
+      (function () {
+        try {
+          var c = localStorage.getItem('imx-theme');
+          var id = c === 'midnight' || c === 'arctic' || c === 'graphite' || c === 'daylight' ? c
+            : c === 'light' ? 'daylight'
+            : c === 'system' ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'daylight' : 'midnight')
+            : 'midnight';
+          var t = id === 'daylight' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.setAttribute('data-palette', id);
+          document.documentElement.style.colorScheme = t;
+        } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); document.documentElement.setAttribute('data-palette', 'midnight'); }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

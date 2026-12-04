@@ -6,6 +6,13 @@ const KEEP: Record<string, string> = { uat: 'UAT', eol: 'EOL' };
 
 /** "on_hold" → "On hold", "HALF_YEARLY" → "Half yearly", "uat" → "UAT". Names that are already
  *  written for people ("CloudPanel", "AWS", "On-prem", "Y") are returned unchanged. */
+/** A dropdown value's display text for one field: the field's own labels first (e.g. the managed
+ *  project statuses, which can be renamed), else the generic rule below. */
+export function fieldOptionLabel(f: { optionLabels?: Record<string, string> } | undefined, value: unknown): string {
+  const v = value == null ? '' : String(value);
+  return f?.optionLabels?.[v] ?? optionLabel(v);
+}
+
 export function optionLabel(value: unknown): string {
   const v = value == null ? '' : String(value);
   if (KEEP[v.toLowerCase()]) return KEEP[v.toLowerCase()];

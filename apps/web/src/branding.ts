@@ -1,6 +1,5 @@
 /**
- * Edition branding — the ONLY web file that differs between the company and the open-source edition.
- * Each repo commits its own copy; never copy this file between repos.
+ * Branding — the ONLY web file with the product / author branding text.
  */
 export interface BrandLink { label: string; href: string }
 export const BRAND: { product: string; tagline: string; org: { name: string; href?: string }; links: BrandLink[] } = {

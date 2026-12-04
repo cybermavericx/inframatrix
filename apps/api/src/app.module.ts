@@ -10,11 +10,13 @@ import { RbacModule } from './rbac/rbac.module';
 import { ServersModule } from './infra/servers.module';
 import { ProjectsModule } from './infra/projects.module';
 import { GitProvidersModule } from './infra/git-providers.module';
+import { ProjectStatusesModule } from './infra/project-statuses.module';
 import { IntegrationTypesModule } from './infra/integration-types.module';
 import { AccountsModule } from './infra/accounts.module';
 import { EnvironmentsModule } from './infra/environments.module';
 import { IntegrationsModule } from './infra/integrations.module';
 import { InvitesModule } from './infra/invites.module';
+import { MonitoringModule } from './infra/monitoring/monitoring.module';
 import { DataModule } from './data/data.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { UploadsModule } from './uploads/uploads.module';
@@ -60,11 +62,13 @@ import { RequestContextInterceptor } from './common/request-context.interceptor'
     ServersModule,
     ProjectsModule,
     GitProvidersModule,
+    ProjectStatusesModule,
     IntegrationTypesModule,
     AccountsModule,
     EnvironmentsModule,
     IntegrationsModule,
     InvitesModule,
+    MonitoringModule,
     ClientsModule,
     VendorsModule,
     VendorServicesModule,

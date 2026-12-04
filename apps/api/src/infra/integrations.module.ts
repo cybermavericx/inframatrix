@@ -15,7 +15,31 @@ import { PermissionsGuard } from '../common/guards/permissions.guard';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 
 const RES = 'infra.integrations';
-const RELATIONS = ['environment', 'integrationType', 'account'];
+const RELATIONS = [
+  'environment',
+  'environment.project',
+  'integrationType',
+  'account',
+];
+
+/** "PHP 8.3 · WordPress 6.4" — custom-field values with the type's own labels, in the type's field
+ *  order (MySQL reorders JSON object keys), then any keys the type no longer defines. For list views. */
+function summarise(i: Integration): string {
+  const values = i.fieldValues ?? {};
+  const fields = i.integrationType?.fields ?? [];
+  const known = new Set(fields.map((f) => f.key));
+  const ordered: [string, string][] = [
+    ...fields.map((f): [string, string] => [f.label, values[f.key]]),
+    ...Object.keys(values)
+      .filter((k) => !known.has(k))
+      .map((k): [string, string] => [k, values[k]]),
+  ];
+  return ordered
+    .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+    .map(([label, v]) => `${label} ${String(v)}`)
+    .join(' · ')
+    .slice(0, 300);
+}
 
 @Injectable()
 export class IntegrationsService extends CrudService<Integration> {
@@ -28,7 +52,12 @@ export class IntegrationsService extends CrudService<Integration> {
   override async list() {
     const rows = await super.list();
     const status = await valueStatusFor(this.repo.manager, rows.map((r) => r.id));
-    return rows.map((r) => Object.assign(r, { fieldStatus: status[r.id] ?? {} }));
+    return rows.map((r) =>
+      Object.assign(r, {
+        fieldStatus: status[r.id] ?? {},
+        valuesSummary: summarise(r),
+      }),
+    );
   }
 
   /**

@@ -4,6 +4,9 @@ import { api, API_ORIGIN } from '../lib/api';
 import { fmtDate } from '../lib/dates';
 import { AttachmentModal } from './AttachmentModal';
 import { useToast } from './Toast';
+import { useConfirm } from './Confirm';
+import { SortTh } from './SortTh';
+import { useTableSort } from '../lib/sort';
 
 type Row = Record<string, unknown>;
 
@@ -20,6 +23,7 @@ export function AttachmentPanel({
   canEdit: boolean;
 }) {
   const qc = useQueryClient();
+  const ask = useConfirm();
   const toast = useToast();
   const { data = [], refetch, isError } = useQuery({
     queryKey: ['/jobbag/attachments'],
@@ -29,13 +33,17 @@ export function AttachmentPanel({
   });
   const [adding, setAdding] = useState(false);
 
+  const rows = data.filter((r) => r.parentType === parentType && Number(r.parentId) === Number(parentId));
+  const table = useTableSort(rows, {
+    file: (r) => String(r.fileName || r.filePath || '').split('/').pop(), invoice: (r) => r.invoiceNumber, note: (r) => r.description,
+    by: (r) => r.authorName, added: (r) => r.createdAt,
+  });
+
   // No permission / endpoint unavailable → don't show the panel at all (keeps non-permitted users clean).
   if (isError) return null;
 
-  const rows = data.filter((r) => r.parentType === parentType && Number(r.parentId) === Number(parentId));
-
   const del = async (id: number) => {
-    if (!confirm('Remove this attachment? (The record link is removed; this does not affect the payment itself.)')) return;
+    if (!(await ask({ message: 'Remove this attachment? (The record link is removed; this does not affect the payment itself.)', danger: true, confirmLabel: 'Remove' }))) return;
     try {
       await api.delete(`/jobbag/attachments/${id}`);
       qc.invalidateQueries({ queryKey: ['/jobbag/attachments'] });
@@ -61,9 +69,11 @@ export function AttachmentPanel({
         <span className="muted" style={{ fontSize: 13 }}>None yet.</span>
       ) : (
         <table className="table" style={{ fontSize: 13 }}>
-          <thead><tr><th>file</th><th>invoice no</th><th>note</th><th>by</th><th>added</th><th style={{ width: 80 }}></th></tr></thead>
+          <thead><tr>{([['file', 'file'], ['invoice', 'invoice no'], ['note', 'note'], ['by', 'by'], ['added', 'added']] as const).map(([c, l]) => (
+            <SortTh key={c} col={c} sort={table.sort} onSort={table.onSort}>{l}</SortTh>
+          ))}<th style={{ width: 80 }}></th></tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {table.rows.map((r) => (
               <tr key={String(r.id)}>
                 <td>
                   {r.filePath

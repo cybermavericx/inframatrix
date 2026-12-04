@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { GuideLink } from '../components/GuideLink';
+import { useState, type FormEvent, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
@@ -14,6 +15,10 @@ import { ActivityHistoryModal } from '../components/ActivityLogView';
 import type { FieldDef } from '../modules/resources';
 import type { RbacModule } from '../auth/types';
 import { CellText } from '../components/CellText';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { Modal } from '../components/Modal';
+import { useConfirm } from '../components/Confirm';
+import { SortTh } from '../components/SortTh';
 
 // Field defs for the users list's shared control panel (search + custom filter).
 const userFields: FieldDef[] = [
@@ -43,7 +48,9 @@ function apiErr(e: unknown) {
 }
 
 export default function Users() {
+  usePageTitle('Users');
   const { ability } = useAuth();
+  const ask = useConfirm();
   const qc = useQueryClient();
   const canRead = ability.can('read', 'core.users');
   const canCreate = ability.can('create', 'core.users');
@@ -82,6 +89,7 @@ export default function Users() {
   // Onboarding: select users → email each a "set your password" link (or copy it when no SMTP).
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [setupResults, setSetupResults] = useState<SetupResult[] | null>(null);
+  const titleId = useId();
   const toggleUser = (id: number) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const visibleIds = visibleUsers.map((u) => u.id);
   const allSel = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
@@ -117,8 +125,8 @@ export default function Users() {
   });
 
   // Excel export/import via the shared hook (same generic /data engine as the other screens). Export
-  // omits the password (it is select:false); import matches by email and UPDATES existing users — new
-  // users are skipped (a password is required and isn't in the sheet).
+  // omits the password (it is select:false); import matches by email: existing users get the name and
+  // Active (Y/N), a new email becomes an account with a generated password and no modules.
   const { fileRef, importXlsx } = useImportExport({
     resource: 'core.users',
     invalidate: [['/users']],
@@ -165,7 +173,7 @@ export default function Users() {
   });
 
   const renderUser = (u: UserRow) => (
-                <tr key={u.id}>                  {canUpdate && <td><input type="checkbox" checked={selected.has(u.id)} onChange={() => toggleUser(u.id)} /></td>}
+                <tr key={u.id}>                  {canUpdate && <td><input type="checkbox" aria-label={`Select ${u.email}`} checked={selected.has(u.id)} onChange={() => toggleUser(u.id)} /></td>}
                   <td><CellText>{u.name}</CellText></td>
                   <td><CellText>{u.email}</CellText></td>
                   <td>
@@ -186,6 +194,7 @@ export default function Users() {
     <div>
       <div className="page-head">
         <h1>Users</h1>
+        <GuideLink topic="access/people" />
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
           <button className="btn btn-ghost" onClick={() => setExporting(true)}>Export</button>
           {canCreate && <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>Import</button>}
@@ -201,11 +210,11 @@ export default function Users() {
         <form className="card" onSubmit={(e: FormEvent) => { e.preventDefault(); upsert.mutate(); }}>
           <div className="card-body">
             <h3 style={{ marginTop: 0 }}>{editingId ? 'Edit user' : 'Create or invite a user'}</h3>
-            <div className="field"><label>Name</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} required /></div>
-            <div className="field"><label>Email</label><input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
+            <div className="field"><label htmlFor="user-name">Name</label><input id="user-name" className="input" value={name} onChange={(e) => setName(e.target.value)} required /></div>
+            <div className="field"><label htmlFor="user-email">Email</label><input id="user-email" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
             <div className="field">
-              <label>Password <span className="muted">{editingId ? '(blank = keep current)' : '(Create only — blank = auto-generate)'}</span></label>
-              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <label htmlFor="user-password">Password <span className="muted">{editingId ? '(blank = keep current)' : '(Create only — blank = auto-generate)'}</span></label>
+              <input id="user-password" className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
 
             <AccessPicker structure={structure} moduleKeys={moduleKeys} groupKeys={groupKeys} onModules={setModuleKeys} onGroups={setGroupKeys} />
@@ -251,10 +260,10 @@ export default function Users() {
               <button className="btn btn-primary btn-sm" disabled={sendSetup.isPending} onClick={() => sendSetup.mutate([...selected])}>
                 {sendSetup.isPending ? 'Sending…' : 'Send password setup'}
               </button>
-              <button className="btn btn-ghost btn-sm" title="Clears MFA so a locked-out user (e.g. lost their phone) can log in and re-enroll" disabled={resetMfa.isPending} onClick={() => { if (confirm('Reset MFA for the selected user(s)? They will need to re-enroll.')) resetMfa.mutate([...selected]); }}>
+              <button className="btn btn-ghost btn-sm" title="Clears MFA so a locked-out user (e.g. lost their phone) can log in and re-enroll" disabled={resetMfa.isPending} onClick={async () => { if (await ask({ message: 'Reset MFA for the selected user(s)? They will need to re-enroll.', danger: true, confirmLabel: 'Reset MFA' })) resetMfa.mutate([...selected]); }}>
                 {resetMfa.isPending ? 'Resetting…' : 'Reset MFA'}
               </button>
-              <button className="btn btn-ghost btn-sm" disabled={removeMfaRequirement.isPending} onClick={() => { if (confirm('Remove the MFA requirement for the selected user(s)?')) removeMfaRequirement.mutate([...selected]); }}>
+              <button className="btn btn-ghost btn-sm" disabled={removeMfaRequirement.isPending} onClick={async () => { if (await ask({ message: 'Remove the MFA requirement for the selected user(s)?', danger: true, confirmLabel: 'Remove' })) removeMfaRequirement.mutate([...selected]); }}>
                 {removeMfaRequirement.isPending ? 'Updating…' : 'Remove MFA requirement'}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
@@ -264,9 +273,9 @@ export default function Users() {
           <div style={{ overflowX: 'auto' }}>
           <table className="table">
             <thead><tr>
-              {canUpdate && <th style={{ width: 32 }}><input type="checkbox" checked={allSel} onChange={toggleAll} /></th>}
-              <th onClick={() => view.onSort('name')} style={{ cursor: 'pointer', userSelect: 'none' }} title="Click to sort">Name{view.sort?.col === 'name' ? (view.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
-              <th onClick={() => view.onSort('email')} style={{ cursor: 'pointer', userSelect: 'none' }} title="Click to sort">Email{view.sort?.col === 'email' ? (view.sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+              {canUpdate && <th style={{ width: 32 }}><input type="checkbox" aria-label="Select all" checked={allSel} onChange={toggleAll} /></th>}
+              <SortTh col="name" sort={view.sort} onSort={view.onSort}>Name</SortTh>
+              <SortTh col="email" sort={view.sort} onSort={view.onSort}>Email</SortTh>
               <th>Modules</th><th>MFA</th><th className="row-actions"></th>
             </tr></thead>
             <tbody>
@@ -294,10 +303,9 @@ export default function Users() {
       )}
 
       {setupResults && (
-        <div className="modal-backdrop" onClick={() => setSetupResults(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setSetupResults(null)} titleId={titleId}>
             <div className="card-body">
-              <h3 style={{ marginTop: 0 }}>Password-setup links</h3>
+              <h3 id={titleId} style={{ marginTop: 0 }}>Password-setup links</h3>
               <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
                 Each link lets that user set their own password (valid 7 days). Emailed where mail is configured; otherwise copy the link below and share it.
               </p>
@@ -318,8 +326,7 @@ export default function Users() {
                 <button className="btn btn-primary" onClick={() => setSetupResults(null)}>Done</button>
               </div>
             </div>
-          </div>
-        </div>
+          </Modal>
       )}
     </div>
   );

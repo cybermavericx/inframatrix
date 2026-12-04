@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import type { FieldDef } from '../modules/resources';
 import { ValueSuggest } from './ValueSuggest';
+import { SmartSelect } from './SearchSelect';
+import { Modal } from './Modal';
 
 /** One condition: a field, an operator, and (for most operators) a value. */
 export type FilterRule = { field: string; op: string; value: string };
@@ -108,7 +110,7 @@ export function CustomFilterModal({
   const PickItem = ({ label, arrow, onClick }: { label: string; arrow?: boolean; onClick: () => void }) => (
     <button type="button" onClick={onClick}
       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', background: 'transparent', border: 'none', padding: '7px 9px', borderRadius: 6, cursor: 'pointer', color: 'var(--text)', fontSize: 13.5 }}
-      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,.06)'; }}
+      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.background = 'var(--hover-tint)'; }}
       onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.background = 'transparent'; }}>
       <span>{label}</span>{arrow && <span style={{ opacity: 0.6 }}>›</span>}
     </button>
@@ -119,11 +121,11 @@ export function CustomFilterModal({
     onClose();
   };
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 860 }}>
+    <Modal onClose={onClose} titleId={titleId} style={{ maxWidth: 860 }}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>Filter</h3>
+          <h3 id={titleId} style={{ marginTop: 0 }}>Filter</h3>
           <div style={{ marginBottom: 12, fontSize: 14 }}>
             Match{' '}
             <select className="input" style={{ width: 'auto', display: 'inline-block', padding: '2px 8px' }} value={match} onChange={(e) => setMatch(e.target.value as 'any' | 'all')}>
@@ -183,10 +185,8 @@ export function CustomFilterModal({
                   {noValue ? (
                     <span style={{ flex: 1, minWidth: 160 }} className="muted">— no value needed —</span>
                   ) : selectOpts ? (
-                    <select className="input" style={{ flex: 1, minWidth: 160 }} value={r.value} onChange={(e) => setRule(i, { value: e.target.value })}>
-                      <option value="">—</option>
-                      {selectOpts.map((o) => <option key={o} value={o}>{o}</option>)}
-                    </select>
+                    <SmartSelect style={{ flex: 1, minWidth: 160 }} ariaLabel="Value" emptyLabel="—" value={String(r.value ?? '')} onChange={(v) => setRule(i, { value: v })}
+                      options={selectOpts.map((o) => ({ value: o, label: o }))} />
                   ) : dateField ? (
                     <input className="input" type="date" style={{ flex: 1, minWidth: 160 }} value={r.value} onChange={(e) => setRule(i, { value: e.target.value })} />
                   ) : (
@@ -208,7 +208,6 @@ export function CustomFilterModal({
             {initial && <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={() => { onApply(null); onClose(); }}>Clear filter</button>}
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

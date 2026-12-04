@@ -2,10 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 // Public "set your password" page — the link emailed (or copied) to imported users and password
 // resets. Reuses the invite token store; here you only set a password (the account already exists).
 export default function ResetPassword() {
+  usePageTitle('Reset password');
   const { token } = useParams();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
@@ -53,8 +55,8 @@ export default function ResetPassword() {
         <p className="muted" style={{ textAlign: 'center', marginTop: 0, marginBottom: 20 }}>
           Set your password{data.email ? ` — ${data.email}` : ''}
         </p>
-        <div className="field"><label>New password</label><input className="input" type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
-        <div className="field"><label>Confirm password</label><input className="input" type="password" minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="reset-new-password">New password</label><input id="reset-new-password" className="input" type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="reset-confirm-password">Confirm password</label><input id="reset-confirm-password" className="input" type="password" minLength={6} value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></div>
         {err && <div className="error-text">{err}</div>}
         <button className="btn btn-primary" style={{ width: '100%', marginTop: 6 }} disabled={busy}>{busy ? 'Saving…' : 'Set password'}</button>
       </form>

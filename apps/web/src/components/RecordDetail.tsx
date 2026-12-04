@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_ORIGIN } from '../lib/api';
 import { fmtDate } from '../lib/dates';
@@ -5,7 +6,8 @@ import type { FieldDef } from '../modules/resources';
 import { RelatedPanel, type RelatedPanelDef } from './RelatedPanel';
 import { TagPanel } from './TagPanel';
 import { ActivityPanel } from './ActivityPanel';
-import { optionLabel } from '../lib/labels';
+import { fieldOptionLabel } from '../lib/labels';
+import { Modal } from './Modal';
 
 type Row = Record<string, unknown>;
 
@@ -49,11 +51,11 @@ export function RecordDetail({
 }) {
   const navigate = useNavigate();
   const showEdit = canEdit && !!onEdit;
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <h3 id={titleId} style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
             {title} details
             <span className="badge badge-gray" title="record id (also in the URL)">#{String(record.id)}</span>
           </h3>
@@ -80,7 +82,7 @@ export function RecordDetail({
                       <div className="view-value" style={{ padding: '8px 11px', background: '#fff', color: '#1f2933', border: '1px solid var(--border)', borderRadius: 8, maxHeight: 380, overflow: 'auto' }} dangerouslySetInnerHTML={{ __html: String(val ?? '') || '—' }} />
                     ) : (
                       <div className="view-value" style={{ padding: '8px 11px', background: 'var(--bg-2)', border: '1px solid var(--border)', borderRadius: 8, minHeight: 18, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                        {(f.type === 'select' && val != null && val !== '' ? optionLabel(val) : fmt(val)) || '—'}
+                        {(f.type === 'select' && val != null && val !== '' ? fieldOptionLabel(f, val) : fmt(val)) || '—'}
                       </div>
                     )}
                   </div>
@@ -135,7 +137,6 @@ export function RecordDetail({
             <button className="btn btn-ghost" style={{ marginLeft: showEdit ? 8 : 0 }} onClick={onClose}>Close</button>
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

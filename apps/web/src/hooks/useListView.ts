@@ -3,6 +3,7 @@ import type { FieldDef } from '../modules/resources';
 import { matchesCustom, type CustomFilterDef } from '../components/CustomFilterModal';
 import { fmtDate, isDateField } from '../lib/dates';
 import { useServerView } from './useServerView';
+import { nextSort, sortRows, type SortState } from '../lib/sort';
 
 /** One group header in the list: nested levels come from the server Group-by (depth 0..2); `rows`
  *  is filled on the innermost level only, `count` is how many records the group holds. */
@@ -80,15 +81,15 @@ export function useListView({ rows: allRows, columns, columnLabels, fields, extr
     [allRows, server.ids],
   );
   const [search, setSearch] = useState('');
-  // click a header to sort: 1st click ascending, 2nd descending.
-  const [sort, setSort] = useState<{ col: string; dir: 'asc' | 'desc' } | null>(null);
+  // click a header to sort: ascending, descending, then back to the list's own order.
+  const [sort, setSort] = useState<SortState>(null);
   // the single Filter (field/operator/value rules + any/all) and group-by-a-field.
   const [customFilter, setCustomFilter] = useState<CustomFilterDef | null>(null);
   const [showCustom, setShowCustom] = useState(false);
   const [groupBy, setGroupByState] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
-  const onSort = (col: string) => setSort((s) => (s?.col === col ? { col, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'asc' }));
+  const onSort = (col: string) => setSort((s) => nextSort(s, col));
   const setGroupBy = (v: string) => { setGroupByState(v); setCollapsedGroups(new Set()); };
   const toggleGroup = (k: string) => setCollapsedGroups((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const clearAll = () => { setSearch(''); setCustomFilter(null); setGroupBy(''); if (server.state) server.clear(); };
@@ -173,18 +174,7 @@ export function useListView({ rows: allRows, columns, columnLabels, fields, extr
   // optional sort by the clicked column (numbers numerically, dates/strings naturally, blanks last)
   const sorted = useMemo(() => {
     if (!sort) return filtered;
-    const dir = sort.dir === 'asc' ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      const va = getPath(a, sort.col), vb = getPath(b, sort.col);
-      const ea = va == null || va === '', eb = vb == null || vb === '';
-      if (ea && eb) return 0;
-      if (ea) return 1;            // blanks always sink to the bottom
-      if (eb) return -1;
-      const na = Number(va), nb = Number(vb);
-      const bothNum = typeof va !== 'boolean' && typeof vb !== 'boolean' && !Number.isNaN(na) && !Number.isNaN(nb);
-      const r = bothNum ? na - nb : String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' });
-      return r * dir;
-    });
+    return sortRows(filtered, (r) => getPath(r, sort.col), sort.dir);
   }, [filtered, sort]);
 
   // group-by: bucket the (filtered+sorted) rows into collapsible groups with counts — up to 3 nested

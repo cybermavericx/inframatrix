@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../auth/AuthContext';
+import { usePageTitle } from '../hooks/usePageTitle';
 
 function apiErr(e: unknown) {
   const ax = e as { response?: { data?: { message?: string | string[] } } };
@@ -38,9 +39,9 @@ function ChangePassword() {
 
   return (
     <form onSubmit={submit} style={{ maxWidth: 320 }}>
-      <div className="field"><label>Current password</label><input className="input" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required /></div>
-      <div className="field"><label>New password</label><input className="input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={6} required /></div>
-      <div className="field"><label>Confirm new password</label><input className="input" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={6} required /></div>
+      <div className="field"><label htmlFor="security-current-password">Current password</label><input id="security-current-password" className="input" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required /></div>
+      <div className="field"><label htmlFor="security-new-password">New password</label><input id="security-new-password" className="input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={6} required /></div>
+      <div className="field"><label htmlFor="security-confirm-new-password">Confirm new password</label><input id="security-confirm-new-password" className="input" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={6} required /></div>
       {err && <div className="error-text">{err}</div>}
       <button className="btn btn-primary btn-sm" disabled={mutation.isPending}>{mutation.isPending ? 'Changing…' : 'Change password'}</button>
     </form>
@@ -72,8 +73,8 @@ function ChangeEmail() {
   return (
     <form onSubmit={submit} style={{ maxWidth: 320 }}>
       <p className="muted" style={{ marginTop: 0, fontSize: 12.5 }}>Current: {user?.email}</p>
-      <div className="field"><label>New email</label><input className="input" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required /></div>
-      <div className="field"><label>Current password</label><input className="input" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required /></div>
+      <div className="field"><label htmlFor="security-new-email">New email</label><input id="security-new-email" className="input" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required /></div>
+      <div className="field"><label htmlFor="security-current-password-2">Current password</label><input id="security-current-password-2" className="input" type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required /></div>
       {err && <div className="error-text">{err}</div>}
       <button className="btn btn-primary btn-sm" disabled={mutation.isPending}>{mutation.isPending ? 'Changing…' : 'Change email'}</button>
       <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>You'll be signed out to log back in with the new address.</p>
@@ -84,6 +85,7 @@ function ChangeEmail() {
 /** Self-service two-factor auth setup for the CURRENT user — no special permission required, unlike
  *  /admin/users which manages other people's accounts. */
 export default function Security() {
+  usePageTitle('Security');
   const qc = useQueryClient();
   const toast = useToast();
   const [setupData, setSetupData] = useState<{ secret: string; qrCodeDataUrl: string } | null>(null);
@@ -156,8 +158,8 @@ export default function Security() {
               </p>
               <form onSubmit={confirmDisable} style={{ maxWidth: 320, marginTop: 12 }}>
                 <div className="field">
-                  <label>Enter your current code to turn it off</label>
-                  <input className="input" inputMode="numeric" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} placeholder="123456" required />
+                  <label htmlFor="security-enter-your-current">Enter your current code to turn it off</label>
+                  <input id="security-enter-your-current" className="input" inputMode="numeric" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} placeholder="123456" required />
                 </div>
                 {err && <div className="error-text">{err}</div>}
                 <button className="btn btn-danger btn-sm" disabled={busy}>{busy ? 'Disabling…' : 'Disable two-factor authentication'}</button>
@@ -172,8 +174,8 @@ export default function Security() {
               </p>
               <form onSubmit={confirmEnable} style={{ maxWidth: 320, marginTop: 10 }}>
                 <div className="field">
-                  <label>Enter the 6-digit code it shows</label>
-                  <input className="input" inputMode="numeric" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" required />
+                  <label htmlFor="security-enter-the-digit">Enter the 6-digit code it shows</label>
+                  <input id="security-enter-the-digit" className="input" inputMode="numeric" autoFocus value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" required />
                 </div>
                 {err && <div className="error-text">{err}</div>}
                 <button className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'Confirming…' : 'Confirm & turn on'}</button>

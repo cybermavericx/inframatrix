@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { fieldOptionLabel } from '../lib/labels';
+import { useState, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import type { FieldDef } from '../modules/resources';
 import { useToast } from './Toast';
+import { SearchSelect, SmartSelect } from './SearchSelect';
+import { refOption } from '../lib/refOptions';
+import { Modal } from './Modal';
+import { useConfirm } from './Confirm';
 
 // Mass edit (phase 4): set one field to one value on the selected records. Preview first (the API's
 // dry run: how many change, which can't take the value), then confirm; the API writes every record
@@ -32,6 +37,7 @@ export function MassEditModal({ resource, ids, fields, invalidate, onClose, onDo
   onDone: () => void;
 }) {
   const qc = useQueryClient();
+  const ask = useConfirm();
   const toast = useToast();
   const editable = fields.filter((f) => f.type !== 'file' && !f.showWhen && !/Ids$/.test(f.name));
   // technology fields (environments): from the same /fields endpoint the Filter panel uses
@@ -79,44 +85,40 @@ export function MassEditModal({ resource, ids, fields, invalidate, onClose, onDo
     const set = (v: unknown) => { setValue(v); setReport(null); setError(''); };
     if (sp) {
       if (sp.options?.length) return (
-        <select className="input" value={String(value)} onChange={(e) => set(e.target.value)}>
-          <option value="">(empty — clear the value)</option>{sp.options.map((o) => <option key={o} value={o}>{o}</option>)}
-        </select>
+        <SmartSelect inputId="massedit-value" ariaLabel={sp.label} emptyLabel="(empty — clear the value)" value={String(value)} onChange={(v) => set(v)}
+          options={sp.options.map((o) => ({ value: o, label: o }))} />
       );
-      return <input className="input" value={String(value)} placeholder={sp.kind === 'version' ? 'e.g. 8.3.36' : ''} onChange={(e) => set(e.target.value)} />;
+      return <input id="massedit-value" className="input" value={String(value)} placeholder={sp.kind === 'version' ? 'e.g. 8.3.36' : ''} onChange={(e) => set(e.target.value)} />;
     }
     if (!field) return null;
     if (field.type === 'checkbox') return <label style={{ display: 'flex', gap: 6 }}><input type="checkbox" checked={value === true} onChange={(e) => set(e.target.checked)} /> {field.label}</label>;
     if (field.type === 'select') return (
-      <select className="input" value={String(value)} onChange={(e) => set(e.target.value)}>
-        <option value="">(empty)</option>{(field.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
-      </select>
+      <SmartSelect inputId="massedit-value" ariaLabel={field.label} emptyLabel="(empty)" value={String(value)} onChange={(v) => set(v)}
+        options={(field.options ?? []).map((o) => ({ value: o, label: fieldOptionLabel(field, o) }))} />
     );
     if (field.type === 'ref') return (
-      <select className="input" value={String(value)} onChange={(e) => set(e.target.value === '' ? '' : Number(e.target.value))}>
-        <option value="">(none)</option>
-        {(refs.data ?? []).map((r) => <option key={String(r.id)} value={String(r.id)}>{String(r[field.refLabel ?? 'name'] ?? r.id)}</option>)}
-      </select>
+      <SearchSelect inputId="massedit-value" ariaLabel={field.label} emptyLabel="(none)" value={String(value)} onChange={(v) => set(v === '' ? '' : Number(v))}
+        options={(refs.data ?? []).map((r) => refOption(field.refEndpoint, r as Record<string, unknown>, field.refLabel))} />
     );
-    if (field.type === 'textarea') return <textarea className="input" rows={3} value={String(value)} onChange={(e) => set(e.target.value)} />;
+    if (field.type === 'textarea') return <textarea id="massedit-value" className="input" rows={3} value={String(value)} onChange={(e) => set(e.target.value)} />;
     const type = field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text';
-    return <input className="input" type={type} value={String(value)} onChange={(e) => set(type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)} />;
+    return <input id="massedit-value" className="input" type={type} value={String(value)} onChange={(e) => set(type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)} />;
   };
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+    <Modal onClose={onClose} titleId={titleId} style={{ maxWidth: 640 }}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>Mass edit {ids.length} record(s)</h3>
+          <h3 id={titleId} style={{ marginTop: 0 }}>Mass edit {ids.length} record(s)</h3>
           <div className="field">
-            <label>Field</label>
-            <select className="input" value={path} onChange={(e) => pick(e.target.value)}>
+            <label htmlFor="massedit-field">Field</label>
+            <select id="massedit-field" className="input" value={path} onChange={(e) => pick(e.target.value)}>
               <option value="">Choose a field…</option>
               {editable.map((f) => <option key={f.name} value={f.name}>{f.label}</option>)}
               {special.length > 0 && <optgroup label="Technology">{special.map((s) => <option key={s.path} value={s.path}>{s.label}</option>)}</optgroup>}
             </select>
           </div>
-          {path && <div className="field" style={{ marginTop: 8 }}><label>New value</label>{input()}</div>}
+          {path && <div className="field" style={{ marginTop: 8 }}><label htmlFor="massedit-value">New value</label>{input()}</div>}
 
           {report && (
             <div className="card" style={{ padding: 10, marginTop: 12, fontSize: 13.5 }}>
@@ -139,13 +141,12 @@ export function MassEditModal({ resource, ids, fields, invalidate, onClose, onDo
           <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
             <button className="btn btn-ghost" disabled={!path || preview.isPending} onClick={() => preview.mutate()}>Preview</button>
             <button className="btn btn-primary" disabled={!report || blocked || report.changing === 0 || apply.isPending}
-              onClick={() => { if (confirm(`Set ${report!.field} on ${report!.changing} record(s)? This is one change — all or nothing.`)) apply.mutate(); }}>
+              onClick={async () => { if (await ask({ message: `Set ${report!.field} on ${report!.changing} record(s)? This is one change — all or nothing.`, confirmLabel: 'Apply' })) apply.mutate(); }}>
               {apply.isPending ? 'Saving…' : `Apply to ${report?.changing ?? 0}`}
             </button>
             <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

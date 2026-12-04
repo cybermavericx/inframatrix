@@ -8,7 +8,7 @@ import { DataSource, Repository, ObjectLiteral, In, FindOptionsRelations } from 
 import * as ExcelJS from 'exceljs';
 import { randomUUID } from 'crypto';
 import type { Response } from 'express';
-import { RESOURCE_ENTITIES, RESOURCE_ENUMS } from './registry';
+import { RESOURCE_ENTITIES, resourceEnums } from './registry';
 import { AUDIT_TYPE_BY_RESOURCE, recordLifecycle, recordUpdate } from '../audit/audit.util';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
@@ -26,9 +26,11 @@ import { fixedList } from '../infra/field-catalog';
 import { importHooks } from '../infra/field-catalog';
 
 type ImportResult = { created: number; updated: number; skipped: number; errors: string[] };
-type ParsedRow = { row: number; data: Record<string, unknown> };
+/** `badJson`: JSON columns whose cell was not valid JSON — the row is skipped with an error. */
+type ParsedRow = { row: number; data: Record<string, unknown>; badJson?: string[] };
 type PrependCol = { header: string; value: (r: Record<string, unknown>) => unknown };
-type LinkSpec = { col: string; fk: string; map: Map<string, number>; required?: boolean };
+/** `ambiguous`: names that match more than one record — a row naming one is refused, never guessed. */
+type LinkSpec = { col: string; fk: string; map: Map<string, number>; required?: boolean; ambiguous?: Set<string> };
 /** One validated export field path, e.g. "environments.project.name" → hops=[environments(many),
  *  project(one)], ownField="name". Produced by DataController.walkFieldPath. */
 type FieldPathWalk = { hops: { key: string; cardinality: 'one' | 'many'; label: string; labelField: string | null }[]; ownField: string; label: string };
@@ -82,13 +84,18 @@ export class DataController {
   private async lookupMap(repo: Repository<ObjectLiteral>, keyCol: string) {
     const toId = new Map<string, number>();
     const toLabel = new Map<number, string>();
+    const ambiguous = new Set<string>();
     for (const r of (await repo.find({ take: 5000 })) as Record<string, unknown>[]) {
       const id = r.id as number;
       const key = r[keyCol];
-      if (key != null && String(key).trim() !== '') toId.set(String(key).trim().toLowerCase(), id);
+      const k = key != null ? String(key as string | number).trim().toLowerCase() : '';
+      if (k !== '') {
+        if (toId.has(k) && toId.get(k) !== id) ambiguous.add(k);
+        toId.set(k, id);
+      }
       toLabel.set(id, key != null ? String(key) : '');
     }
-    return { toId, toLabel };
+    return { toId, toLabel, ambiguous };
   }
 
   /**
@@ -178,7 +185,7 @@ export class DataController {
         for (const row of rows) { const rec = row as Record<string, unknown>; put(labelCol ? rec[labelCol] : rec.id); }
         blank();
       }
-      const enums = RESOURCE_ENUMS[resource];
+      const enums = await resourceEnums(this.dataSource.manager, resource);
       if (enums) {
         for (const [col, opts] of Object.entries(enums)) {
           if (seen.has('enum:' + col)) continue;
@@ -199,10 +206,18 @@ export class DataController {
     return wb;
   }
 
-  /** Reads a worksheet into row objects keyed by header (coercing booleans, blanks → null). */
+  /** Reads a worksheet into row objects keyed by header (coercing booleans, JSON text → objects,
+   *  blanks → null). Export writes JSON columns (an integration's fieldValues, a type's fields, a
+   *  server's components) as JSON text, so import must parse them back: saving the text as-is would
+   *  store a JSON *string* instead of the object the app works with. */
   private parseSheet(ws: ExcelJS.Worksheet, repo: Repository<ObjectLiteral>, extraCols: string[] = []): ParsedRow[] {
     const cols = new Set([...this.columns(repo), ...extraCols]);
     const boolCols = new Set(repo.metadata.columns.filter((c) => c.type === Boolean || c.type === 'boolean').map((c) => c.propertyName));
+    const jsonCols = new Set(
+      repo.metadata.columns
+        .filter((c) => c.type === 'json' || c.type === 'simple-json')
+        .map((c) => c.propertyName),
+    );
     const toBool = (v: unknown) => ['1', 'y', 'yes', 'true'].includes(String(v ?? '').trim().toLowerCase());
     const header: string[] = [];
     ws.getRow(1).eachCell((cell, col) => { header[col] = String(cell.value ?? '').trim(); });
@@ -210,17 +225,29 @@ export class DataController {
     for (let i = 2; i <= ws.rowCount; i++) {
       const row = ws.getRow(i);
       const obj: Record<string, unknown> = {};
+      const badJson: string[] = [];
       header.forEach((h, col) => {
         if (h && h !== 'id' && cols.has(h)) {
           let v: unknown = row.getCell(col).value;
           if (v === '' || v === undefined) v = null;
           if (boolCols.has(h)) v = toBool(v);
+          if (jsonCols.has(h) && typeof v === 'string') {
+            const t = v.trim();
+            if (!t) v = null;
+            else {
+              try {
+                v = JSON.parse(t);
+              } catch {
+                badJson.push(h);
+              }
+            }
+          }
           if (h === 'importUid') v = this.extractImportUid(v);
           obj[h] = v;
         }
       });
       if (Object.keys(obj).filter((k) => obj[k] !== null).length === 0) continue;
-      out.push({ row: i, data: obj });
+      out.push({ row: i, data: obj, ...(badJson.length ? { badJson } : {}) });
     }
     return out;
   }
@@ -234,6 +261,16 @@ export class DataController {
       for (const lnk of links) {
         const val = item.data[lnk.col];
         if (val != null && String(val).trim() !== '') {
+          // two records share this name/URL: linking to either one would be a guess, so refuse the row
+          const typed = String(val as string | number);
+          if (lnk.ambiguous?.has(typed.trim().toLowerCase())) {
+            if (errors.length < 30)
+              errors.push(
+                `${label} row ${item.row}: ${lnk.col} "${typed}" matches more than one record — fix the duplicate first`,
+              );
+            skipped++;
+            continue outer;
+          }
           const id = lnk.map.get(String(val).trim().toLowerCase());
           if (id != null) {
             item.data[lnk.fk] = id;
@@ -286,7 +323,15 @@ export class DataController {
 
     let created = 0, updated = 0, skipped = 0;
     const errors: string[] = [];
-    for (const { row: i, data: raw } of parsed) {
+    for (const { row: i, data: raw, badJson } of parsed) {
+      if (badJson?.length) {
+        skipped++;
+        if (errors.length < 15)
+          errors.push(
+            `${label}${i}: ${badJson.join(', ')} is not valid JSON (keep the format the export gives)`,
+          );
+        continue;
+      }
       const obj: Record<string, unknown> = {};
       for (const k of Object.keys(raw)) if (cols.has(k)) obj[k] = raw[k];
       for (const k of Object.keys(obj)) if (defaultedCols.has(k) && isEmpty(obj[k])) delete obj[k];
@@ -438,9 +483,9 @@ export class DataController {
         return true;
       });
       const link = this.resolveLinks(withProject, [
-        { col: 'serverName', fk: 'serverId', map: servers.toId },
-        { col: 'gitProviderName', fk: 'gitProviderId', map: gits.toId },
-        { col: 'checklistSubmittedByEmail', fk: 'checklistSubmittedById', map: users.toId },
+        { col: 'serverName', fk: 'serverId', map: servers.toId, ambiguous: servers.ambiguous },
+        { col: 'gitProviderName', fk: 'gitProviderId', map: gits.toId, ambiguous: gits.ambiguous },
+        { col: 'checklistSubmittedByEmail', fk: 'checklistSubmittedById', map: users.toId, ambiguous: users.ambiguous },
       ], 'Environments');
       // Dedupe: environments have no natural unique key, so without this a re-import (or a sheet that
       // lists the same env twice) keeps INSERTING — which is how the DB grew 1000+ duplicate rows.
@@ -614,7 +659,9 @@ export class DataController {
     }
     // kind / options / special are for the Filter panel (phase 4); the export picker reads name/label only
     const resKey = Object.keys(RESOURCE_ENTITIES).find((k) => RESOURCE_ENTITIES[k] === repo.metadata.target);
-    const enums = resKey ? RESOURCE_ENUMS[resKey] ?? {} : {};
+    const enums = resKey
+      ? await resourceEnums(this.dataSource.manager, resKey)
+      : {};
     return {
       own: this.ownFieldsFor(repo, nested).map((f) => {
         const col = repo.metadata.columns.find((c) => c.propertyName === f.name);
@@ -914,7 +961,7 @@ export class DataController {
       if (seenUid.has(key)) p.data.importUid = null;
       else seenUid.add(key);
     }
-    const linked = this.resolveLinks(rows, links.map((l) => ({ col: l.header, fk: l.fkProp, map: l.toId })), resource);
+    const linked = this.resolveLinks(rows, links.map((l) => ({ col: l.header, fk: l.fkProp, map: l.toId, ambiguous: l.ambiguous })), resource);
     const res = await this.upsertRows(repo, linked.rows, `${resource} row `);
     return { ...res, errors: [...linked.errors, ...res.errors], skipped: res.skipped + linked.skipped };
   }

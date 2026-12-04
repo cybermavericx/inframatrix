@@ -81,5 +81,5 @@ export function useShortcuts(modules: string[]) {
     return () => document.removeEventListener('keydown', onKey);
   }, [helpOpen, navigate]);
 
-  return { helpOpen, closeHelp: () => setHelpOpen(false), goto: GOTO.filter((g) => !g.module || modules.includes(g.module)) };
+  return { helpOpen, openHelp: () => setHelpOpen(true), closeHelp: () => setHelpOpen(false), goto: GOTO.filter((g) => !g.module || modules.includes(g.module)) };
 }

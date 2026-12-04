@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useToast } from './Toast';
+import { Modal } from './Modal';
 
 function errMsg(e: unknown) {
   const m = (e as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -37,17 +38,17 @@ export function ResolveModal({
     onError: (e) => toast.error(errMsg(e)),
   });
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>
+          <h3 id={titleId} style={{ marginTop: 0 }}>
             Resolve reminder
             {title ? <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}> · {title}</span> : null}
           </h3>
           <div className="field">
-            <label>Resolution note</label>
-            <textarea className="input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} autoFocus placeholder="What was done…" />
+            <label htmlFor="resolve-resolution-note">Resolution note</label>
+            <textarea id="resolve-resolution-note" className="input" rows={4} value={note} onChange={(e) => setNote(e.target.value)} autoFocus placeholder="What was done…" />
           </div>
           {recurring && (
             <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>
@@ -64,7 +65,6 @@ export function ResolveModal({
             <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onClose}>Cancel</button>
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

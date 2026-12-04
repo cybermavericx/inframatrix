@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { GuideLink } from './GuideLink';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { api, API_ORIGIN } from '../lib/api';
@@ -19,8 +20,13 @@ import { GroupedRows } from './GroupedRows';
 import { MassEditModal } from './MassEditModal';
 import { BY_PARAM, RESERVED_PARAMS } from '../lib/serverFilter';
 import { fmtDate } from '../lib/dates';
-import { optionLabel } from '../lib/labels';
+import { fieldOptionLabel } from '../lib/labels';
 import { CellText } from './CellText';
+import { SmartSelect } from './SearchSelect';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { Modal } from './Modal';
+import { useConfirm } from './Confirm';
+import { SortTh } from './SortTh';
 
 type Row = Record<string, unknown>;
 
@@ -67,6 +73,7 @@ function badgeClass(v: string): string {
   if (['ready', 'created', 'request_created'].includes(s)) return 'badge badge-blue';
   if (['draft', 'on_hold', 'maintenance', 'scheduled'].includes(s)) return 'badge badge-amber';
   if (['expired', 'dropped', 'failed', 'decommissioned', 'n', 'no', 'false'].includes(s)) return 'badge badge-red';
+  if (['green', 'amber', 'red', 'blue', 'gray', 'violet'].includes(s)) return `badge badge-${s}`; // a colour column (tags, statuses)
   return 'badge badge-gray';
 }
 
@@ -74,8 +81,9 @@ function badgeClass(v: string): string {
  *  or create a new one inline. Selecting sets the real FK id directly (no fragile text→id
  *  round-trip), and the menu options use onMouseDown so a click lands before the input blurs.
  *  Case/space-insensitive matching surfaces existing entries so you don't make duplicates. */
-function RefSelect({ field, value, onChange }: { field: FieldDef; value: unknown; onChange: (v: number | null) => void }) {
+function RefSelect({ field, value, onChange, id }: { field: FieldDef; value: unknown; onChange: (v: number | null) => void; id?: string }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data = [] } = useQuery({
     queryKey: [field.refEndpoint],
     queryFn: async () => (await api.get(field.refEndpoint as string)).data as Row[],
@@ -115,12 +123,13 @@ function RefSelect({ field, value, onChange }: { field: FieldDef; value: unknown
       setText(String(r.data[labelKey] ?? text.trim()));
       setOpen(false);
     },
-    onError: (e) => alert(errMsg(e)),
+    onError: (e) => toast.error(errMsg(e)),
   });
 
   return (
     <div ref={boxRef} style={{ position: 'relative' }}>
       <input
+        id={id}
         className="input"
         placeholder="type to search…"
         value={text}
@@ -155,7 +164,7 @@ function RefSelect({ field, value, onChange }: { field: FieldDef; value: unknown
                   background: isSel ? 'var(--primary, #2563eb)' : 'transparent',
                   color: isSel ? '#fff' : 'var(--text)',
                 }}
-                onMouseEnter={(e) => { if (!isSel) (e.currentTarget as HTMLDivElement).style.background = 'rgba(255,255,255,.06)'; }}
+                onMouseEnter={(e) => { if (!isSel) (e.currentTarget as HTMLDivElement).style.background = 'var(--hover-tint)'; }}
                 onMouseLeave={(e) => { if (!isSel) (e.currentTarget as HTMLDivElement).style.background = 'transparent'; }}
               >
                 {labelOf(o)}
@@ -179,8 +188,9 @@ function RefSelect({ field, value, onChange }: { field: FieldDef; value: unknown
   );
 }
 
-function FileField({ value, onChange }: { value: unknown; onChange: (p: string | null) => void }) {
+function FileField({ value, onChange, id }: { value: unknown; onChange: (p: string | null) => void; id?: string }) {
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
   const onPick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -191,7 +201,7 @@ function FileField({ value, onChange }: { value: unknown; onChange: (p: string |
       const r = await api.post('/uploads', fd);
       onChange(r.data.path);
     } catch {
-      alert('Upload failed — the file was not attached. Please try again.');
+      toast.error('Upload failed — the file was not attached. Please try again.');
     } finally {
       setBusy(false);
       e.target.value = '';
@@ -200,7 +210,7 @@ function FileField({ value, onChange }: { value: unknown; onChange: (p: string |
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
       {value ? <a href={API_ORIGIN + String(value)} target="_blank" rel="noreferrer" style={{ color: 'var(--primary-2)' }}>{String(value).split('/').pop()}</a> : null}
-      <input type="file" onChange={onPick} />
+      <input id={id} type="file" onChange={onPick} />
       {busy && <span className="muted">uploading…</span>}
       {value ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(null)}>clear</button> : null}
     </div>
@@ -208,11 +218,19 @@ function FileField({ value, onChange }: { value: unknown; onChange: (p: string |
 }
 
 export default function CrudPage({ config }: { config: CrudConfig }) {
+  usePageTitle(config.title);
+  const formId = useId(); // prefix for form field ids (label htmlFor ↔ control id)
+  const formTitleId = useId(); // dialog headings (aria-labelledby)
+  const blockedTitleId = useId();
+  const ask = useConfirm();
+  const fid = (name: string) => `${formId}-${name}`;
   const { ability } = useAuth();
   const qc = useQueryClient();
   const toast = useToast();
   const canRead = ability.can('read', config.resource);
   const canCreate = ability.can('create', config.resource) && !config.readOnly;
+  // Import may be offered on a read-only list (config.allowImport); it is still a `create`.
+  const canImport = ability.can('create', config.resource) && (!config.readOnly || !!config.allowImport);
   const canUpdate = ability.can('update', config.resource) && !config.readOnly;
   const canDelete = ability.can('delete', config.resource);
   // Import still goes through the generic /data/:resource engine; export now opens the field-picker
@@ -329,7 +347,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
   });
   // dates render in the house style "dd mmm yyyy"; fmtDate leaves non-dates unchanged
   const fmt = (v: unknown) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v == null || typeof v === 'object' ? '' : fmtDate(String(v)));
-  const cellText = (col: string, v: unknown) => (selectCols.has(col) && v != null && v !== '' ? optionLabel(v) : fmt(v));
+  const cellText = (col: string, v: unknown) => (selectCols.has(col) && v != null && v !== '' ? fieldOptionLabel(config.fields.find((f) => f.name === col), v) : fmt(v));
   const inputType = (t?: string) =>
     t === 'email' ? 'email' : t === 'datetime-local' ? 'datetime-local' : t === 'date' ? 'date' : t === 'number' ? 'number' : 'text';
 
@@ -374,7 +392,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
     return (
       <Fragment key={String(row.id)}>
         <tr onClick={() => openView(row.id)} style={{ cursor: 'pointer' }}>
-          {selectable && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(String(row.id))} onChange={() => toggleOne(String(row.id))} /></td>}
+          {selectable && <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${String(getPath(row, config.columns[0] ?? 'id') ?? `#${String(row.id)}`)}`} checked={selected.has(String(row.id))} onChange={() => toggleOne(String(row.id))} /></td>}
           {child && (
             <td onClick={(e) => e.stopPropagation()}>
               <button className="btn btn-ghost btn-sm" title={`${kids.length} ${child.title.toLowerCase()}`}
@@ -390,11 +408,11 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
                 : <CellText>{cellText(c, getPath(row, c))}</CellText>}
             </td>
           ))}
-          <td className="row-actions" onClick={(e) => e.stopPropagation()}>
+          <td className="row-actions" data-tour="row-actions" onClick={(e) => e.stopPropagation()}>
             {(config.actions ?? []).filter((a) => !a.visible || a.visible(row)).map((a) => (
               canUpdate && (
                 <button key={a.label} className="btn btn-ghost btn-sm" style={{ marginRight: 6 }}
-                  onClick={() => { if (!a.confirm || confirm(a.confirm)) action.mutate(a.path(row)); }}>
+                  onClick={async () => { if (!a.confirm || await ask({ message: a.confirm, confirmLabel: 'Continue' })) action.mutate(a.path(row)); }}>
                   {a.label}
                 </button>
               )
@@ -410,7 +428,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
               <button className="btn btn-ghost btn-sm" style={{ marginRight: 6 }} onClick={() => setResolveFor(row)}>Resolve</button>
             )}
             {canUpdate && <button className="btn btn-ghost btn-sm" onClick={() => { setErr(''); setEditing({ ...row }); }}>Edit</button>}
-            {canDelete && <button className="btn btn-danger btn-sm" style={{ marginLeft: 6 }} onClick={() => { if (confirm('Delete this record?')) del.mutate(row.id); }}>Del</button>}
+            {canDelete && <button className="btn btn-danger btn-sm" style={{ marginLeft: 6 }} onClick={async () => { if (await ask({ message: 'Delete this record?', danger: true, confirmLabel: 'Delete' })) del.mutate(row.id); }}>Delete</button>}
           </td>
         </tr>
         {child && isOpen && (
@@ -425,7 +443,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
                     <button key={String(s.id)} type="button" className="kid-link"
                       onClick={() => navigate(`${child.linkPath}?view=${s.id}`)}
                       style={{ display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', background: 'transparent', border: 'none', padding: '4px 6px', borderRadius: 6, cursor: 'pointer', color: 'var(--text)' }}
-                      onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,.05)')}
+                      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--hover-tint)')}
                       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}>
                       <span style={{ color: 'var(--primary-2)', fontWeight: 600 }}>{fmt(s[child.label]) || `#${s.id}`}</span>
                       {(child.meta ?? []).filter((m) => s[m] != null && s[m] !== '').map((m) => (
@@ -463,16 +481,17 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
     <div>
       <div className="page-head">
         <h1>{config.title}</h1>
+        {config.guide && <GuideLink topic={config.guide} />}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <button className="btn btn-ghost" onClick={() => setExporting(true)}>Export</button>
-          {canCreate && <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>Import</button>}
+          {!config.noExcel && <button className="btn btn-ghost" data-tour="export" onClick={() => setExporting(true)}>Export</button>}
+          {canImport && !config.noExcel && <button className="btn btn-ghost" onClick={() => fileRef.current?.click()}>Import</button>}
           <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={importXlsx} />
-          {canCreate && <button className="btn btn-primary" data-shortcut="n" title="New (N)" onClick={() => { setErr(''); setEditing({}); }}>+ New</button>}
+          {canCreate && <button className="btn btn-primary" data-tour="new" data-shortcut="n" title="New (N)" onClick={() => { setErr(''); setEditing({}); }}>+ New</button>}
         </div>
       </div>
 
       {exporting && (
-        <ExportPicker resource={config.resource} title={config.title} defaultFields={config.columns}
+        <ExportPicker resource={config.resource} title={config.title} defaultFields={config.exportFields ?? config.columns}
           ids={selected.size > 0 ? [...selected] : undefined} onClose={() => setExporting(false)} />
       )}
 
@@ -489,43 +508,41 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
       )}
 
       {editing && (
-        <div className="modal-backdrop" onClick={() => { setEditing(null); setErr(''); }}>
-        <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={onSubmit}>
+        <Modal onClose={() => { setEditing(null); setErr(''); }} titleId={formTitleId} as="form" onSubmit={onSubmit}>
           <div className="card-body">
-            <h3 style={{ marginTop: 0 }}>{editing.id ? 'Edit' : 'New'} {config.title.replace(/s$/, '')}</h3>
+            <h3 id={formTitleId} style={{ marginTop: 0 }}>{editing.id ? 'Edit' : 'New'} {config.title.replace(/s$/, '')}</h3>
             <div className="grid-2">
               {config.fields.filter((f) => !f.showWhen || f.showWhen.in.includes(String(editing[f.showWhen.field] ?? ''))).map((f) => (
                 <div key={f.name} className={'field' + (f.type === 'textarea' || f.type === 'file' || f.type === 'multiref' || f.type === 'field-defs' ? ' col-span' : '')}>
-                  <label>{f.label}</label>
+                  <label id={`${fid(f.name)}-label`} htmlFor={f.type === 'field-defs' ? undefined : fid(f.name)}>{f.label}</label>
                   {f.type === 'textarea' ? (
-                    <textarea className="input" rows={3} value={(editing[f.name] as string) ?? ''} onChange={(e) => setField(f, e.target.value)} />
+                    <textarea id={fid(f.name)} className="input" rows={3} value={(editing[f.name] as string) ?? ''} onChange={(e) => setField(f, e.target.value)} />
                   ) : f.type === 'select' && f.allowCustom ? (
                     <>
-                      <input className="input" list={`dl-${f.name}`} placeholder="select or type a new value…"
+                      <input id={fid(f.name)} className="input" list={`dl-${f.name}`} placeholder="select or type a new value…"
                         value={(editing[f.name] as string) ?? ''} onChange={(e) => setField(f, e.target.value)} />
                       <datalist id={`dl-${f.name}`}>{f.options?.map((o) => <option key={o} value={o} />)}</datalist>
                     </>
                   ) : f.type === 'select' ? (
-                    <select className="input" value={(editing[f.name] as string) ?? ''} onChange={(e) => setField(f, e.target.value)}>
-                      <option value="">—</option>
-                      {f.options?.map((o) => <option key={o} value={o}>{optionLabel(o)}</option>)}
-                    </select>
+                    <SmartSelect inputId={fid(f.name)} ariaLabel={f.label} emptyLabel="—" value={(editing[f.name] as string) ?? ''} onChange={(v) => setField(f, v)}
+                      options={(f.options ?? []).map((o) => ({ value: o, label: fieldOptionLabel(f, o) }))} />
                   ) : f.type === 'ref' ? (
-                    <RefSelect field={f} value={editing[f.name]} onChange={(v) => setField(f, v)} />
+                    <RefSelect id={fid(f.name)} field={f} value={editing[f.name]} onChange={(v) => setField(f, v)} />
                   ) : f.type === 'multiref' ? (
-                    <MultiRefSelect endpoint={f.refEndpoint as string} labelKey={f.refLabel ?? 'name'}
+                    <MultiRefSelect labelId={`${fid(f.name)}-label`} endpoint={f.refEndpoint as string} labelKey={f.refLabel ?? 'name'}
                       value={Array.isArray(editing[f.name]) ? (editing[f.name] as number[]) : []}
                       onChange={(ids) => setField(f, ids)} />
                   ) : f.type === 'file' ? (
-                    <FileField value={editing[f.name]} onChange={(p) => setField(f, p)} />
+                    <FileField id={fid(f.name)} value={editing[f.name]} onChange={(p) => setField(f, p)} />
                   ) : f.type === 'field-defs' ? (
                     <FieldDefsEditor value={editing[f.name]} onChange={(v) => setField(f, v)} typeId={typeof editing.id === 'number' ? editing.id : undefined} />
                   ) : f.type === 'checkbox' ? (
                     <div style={{ paddingTop: 6 }}>
-                      <input type="checkbox" checked={!!editing[f.name]} onChange={(e) => setField(f, e.target.checked)} />
+                      <input id={fid(f.name)} type="checkbox" checked={!!editing[f.name]} onChange={(e) => setField(f, e.target.checked)} />
                     </div>
                   ) : (
                     <input
+                      id={fid(f.name)}
                       className="input"
                       type={inputType(f.type)}
                       value={(editing[f.name] as string | number) ?? ''}
@@ -539,8 +556,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
             <button className="btn btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
             <button type="button" className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={() => { setEditing(null); setErr(''); }}>Cancel</button>
           </div>
-        </form>
-        </div>
+        </Modal>
       )}
 
       {viewing && (
@@ -567,10 +583,9 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
 
       {/* Blocked-delete dialog: each referencing record links straight to itself (Odoo-style). */}
       {blocked && (
-        <div className="modal-backdrop" onClick={() => setBlocked(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setBlocked(null)} titleId={blockedTitleId}>
             <div className="card-body">
-              <h3 style={{ marginTop: 0 }}>Can’t delete — still referenced</h3>
+              <h3 id={blockedTitleId} style={{ marginTop: 0 }}>Can’t delete — still referenced</h3>
               <p style={{ marginTop: 0 }}>{blocked.message}</p>
               <label style={{ display: 'block', marginBottom: 6 }}>
                 Referencing record{blocked.blockersTotal > 1 ? 's' : ''}
@@ -596,8 +611,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
                 <button className="btn btn-ghost" onClick={() => setBlocked(null)}>Close</button>
               </div>
             </div>
-          </div>
-        </div>
+          </Modal>
       )}
 
       {config.reminderTarget && reminderFor && (
@@ -620,7 +634,7 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
             {(config.actions ?? []).map((a) => (
               <button key={a.label} className="btn btn-ghost btn-sm" disabled={bulkAction.isPending} onClick={() => bulkAction.mutate({ ids: [...selected], act: a })}>{a.label} selected</button>
             ))}
-            {canDelete && <button className="btn btn-danger btn-sm" disabled={bulkDelete.isPending} onClick={() => { if (confirm(`Delete ${selected.size} record(s)?`)) bulkDelete.mutate([...selected]); }}>Delete selected</button>}
+            {canDelete && <button className="btn btn-danger btn-sm" disabled={bulkDelete.isPending} onClick={async () => { if (await ask({ message: `Delete ${selected.size} record(s)?`, danger: true, confirmLabel: 'Delete' })) bulkDelete.mutate([...selected]); }}>Delete selected</button>}
             <button className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
           </div>
         </div>
@@ -638,12 +652,12 @@ export default function CrudPage({ config }: { config: CrudConfig }) {
         <table className="table">
           <thead>
             <tr>
-              {selectable && <th style={{ width: 36 }}><input type="checkbox" checked={allSelected} onChange={toggleAll} /></th>}
+              {selectable && <th style={{ width: 36 }}><input type="checkbox" aria-label="Select all" checked={allSelected} onChange={toggleAll} /></th>}
               {child && <th style={{ width: 32 }}></th>}
               {config.columns.map((c) => (
-                <th key={c} onClick={() => onSort(c)} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }} title="Click to sort">
-                  {shortLabel(view.filterFields.find((f) => f.name === c)?.label ?? c)}{sort?.col === c ? (sort.dir === 'asc' ? ' ▲' : ' ▼') : ''}
-                </th>
+                <SortTh key={c} col={c} sort={sort} onSort={onSort} style={{ whiteSpace: 'nowrap' }}>
+                  {shortLabel(view.filterFields.find((f) => f.name === c)?.label ?? c)}
+                </SortTh>
               ))}
               <th className="row-actions"></th>
             </tr>

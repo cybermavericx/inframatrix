@@ -1,9 +1,13 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, useId } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import { CellText } from '../components/CellText';
+import { usePageTitle } from '../hooks/usePageTitle';
+import { Modal } from '../components/Modal';
+import { SortTh } from '../components/SortTh';
+import { useTableSort } from '../lib/sort';
 
 type Stats = {
   servers: { total: number; byStatus: Record<string, number>; byProvider: Record<string, number>; amc: number };
@@ -26,8 +30,9 @@ type Pay = {
 };
 
 type Accent = 'blue' | 'green' | 'amber' | 'red' | 'gray' | 'violet';
+// Theme tokens (index.css --dash-*): the light theme uses darker shades so the big stat numbers keep >= 3:1.
 const ACCENT: Record<Accent, string> = {
-  blue: '#3b82f6', green: '#22c55e', amber: '#f59e0b', red: '#ef4444', gray: '#94a3b8', violet: '#8b5cf6',
+  blue: 'var(--dash-blue)', green: 'var(--dash-green)', amber: 'var(--dash-amber)', red: 'var(--dash-red)', gray: 'var(--dash-gray)', violet: 'var(--dash-violet)',
 };
 
 const HIDDEN_KEY = 'dashboard.hiddenCards.v1';
@@ -203,16 +208,18 @@ export default function Dashboard() {
   const wide = new Set(['by-poc', 'servers-breakdown', 'server-usage', 'jb-pay-out', 'jb-pay-in']);
   const visible = cards.filter((c) => !hidden.has(c.id));
 
-  if (!canInfra && !canJobbag) {
-    return <div className="card"><div className="card-body">No access yet. Please contact an administrator.</div></div>;
-  }
-
   // Module view: overview (two entry cards) → drill into Infra or JobBag. If the user has only one
   // module, skip the chooser and show it directly.
   const param = searchParams.get('module');
   const view: 'infra' | 'jobbag' | null =
     param === 'infra' || param === 'jobbag' ? param : (canInfra && canJobbag ? null : canInfra ? 'infra' : 'jobbag');
   const groupName = view === 'infra' ? 'Infra' : view === 'jobbag' ? 'JobBag' : null;
+  usePageTitle(groupName ?? 'Dashboard');
+
+  if (!canInfra && !canJobbag) {
+    return <div className="card"><div className="card-body">No access yet. Please contact an administrator.</div></div>;
+  }
+
   const shown = groupName ? visible.filter((c) => c.group === groupName) : [];
   const go = (m: 'infra' | 'jobbag') => setSearchParams({ module: m });
   const j = data?.jobbag;
@@ -328,7 +335,12 @@ function BreakdownCard({ title, data, onItem }: { title: string; data: Record<st
   );
 }
 
-function ServerUsageCard({ rows, onServer }: { rows: Stats['serversUsage']; onServer?: (serverName: string) => void }) {
+function ServerUsageCard({ rows: data, onServer }: { rows: Stats['serversUsage']; onServer?: (serverName: string) => void }) {
+  const table = useTableSort(data, {
+    server: (r) => r.serverName, provider: (r) => r.provider, capacity: (r) => r.capacity, used: (r) => r.used, free: (r) => r.free,
+    usage: (r) => (r.capacity && r.capacity > 0 ? r.used / r.capacity : null),
+  });
+  const rows = table.rows;
   return (
     <div className="card">
       <div className="card-body" style={{ paddingBottom: 4 }}>
@@ -336,7 +348,14 @@ function ServerUsageCard({ rows, onServer }: { rows: Stats['serversUsage']; onSe
         <span className="muted" style={{ fontSize: 12.5 }}> — hostings (environments) per server</span>
       </div>
       <table className="table">
-        <thead><tr><th>Server</th><th>Provider</th><th>Capacity</th><th>Used</th><th>Free</th><th style={{ width: 160 }}>Usage</th></tr></thead>
+        <thead><tr>
+          <SortTh col="server" sort={table.sort} onSort={table.onSort}>Server</SortTh>
+          <SortTh col="provider" sort={table.sort} onSort={table.onSort}>Provider</SortTh>
+          <SortTh col="capacity" sort={table.sort} onSort={table.onSort}>Capacity</SortTh>
+          <SortTh col="used" sort={table.sort} onSort={table.onSort}>Used</SortTh>
+          <SortTh col="free" sort={table.sort} onSort={table.onSort}>Free</SortTh>
+          <SortTh col="usage" sort={table.sort} onSort={table.onSort} style={{ width: 160 }}>Usage</SortTh>
+        </tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={6} className="empty">No servers yet.</td></tr>}
           {rows.map((r) => {
@@ -370,12 +389,18 @@ function ServerUsageCard({ rows, onServer }: { rows: Stats['serversUsage']; onSe
   );
 }
 
-function PocCard({ rows, onPoc }: { rows: Stats['byPoc']; onPoc?: (pocUserId: number | null) => void }) {
+function PocCard({ rows: data, onPoc }: { rows: Stats['byPoc']; onPoc?: (pocUserId: number | null) => void }) {
+  const table = useTableSort(data, {
+    poc: (r) => r.name, total: (r) => r.total, published: (r) => r.published, unpublished: (r) => r.unpublished, missing: (r) => r.missingChecklist,
+  });
+  const rows = table.rows;
   return (
     <div className="card">
       <div className="card-body" style={{ paddingBottom: 4 }}><strong>By Point of Contact</strong></div>
       <table className="table">
-        <thead><tr><th>POC</th><th>Total</th><th>Published</th><th>Unpublished</th><th>Missing checklist</th></tr></thead>
+        <thead><tr>{([['poc', 'POC'], ['total', 'Total'], ['published', 'Published'], ['unpublished', 'Unpublished'], ['missing', 'Missing checklist']] as const).map(([c, l]) => (
+          <SortTh key={c} col={c} sort={table.sort} onSort={table.onSort}>{l}</SortTh>
+        ))}</tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={5} className="empty">No projects yet.</td></tr>}
           {rows.map((r) => (
@@ -404,19 +429,20 @@ function DrillPanel<T extends { projectId: number | null }>({
   title: string; columns: string[]; rows: T[]; renderRow: (r: T) => (string | number)[];
   onRowClick?: (r: T) => void; onClose: () => void;
 }) {
+  const titleId = useId();
+  const table = useTableSort(rows, Object.fromEntries(columns.map((_c, i) => [String(i), (r: T) => renderRow(r)[i]])));
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-    <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId}>
       <div className="card-body" style={{ paddingBottom: 4, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <strong>{title}</strong>
+        <strong id={titleId}>{title}</strong>
         <span className="muted" style={{ fontSize: 12.5 }}>· {rows.length}{rows.length >= 50 ? '+ (showing first 50)' : ''}</span>
         <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>Close</button>
       </div>
       <table className="table">
-        <thead><tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <thead><tr>{columns.map((c, i) => <SortTh key={c} col={String(i)} sort={table.sort} onSort={table.onSort}>{c}</SortTh>)}</tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={columns.length} className="empty">Nothing to show.</td></tr>}
-          {rows.map((r, i) => (
+          {table.rows.map((r, i) => (
             <tr key={i} onClick={onRowClick ? () => onRowClick(r) : undefined} style={onRowClick ? { cursor: 'pointer' } : undefined}>
               {renderRow(r).map((v, j) => (
                 <td key={j} style={j === 0 && onRowClick ? { color: 'var(--primary-2)', fontWeight: 600 } : undefined}><CellText>{v}</CellText></td>
@@ -425,7 +451,6 @@ function DrillPanel<T extends { projectId: number | null }>({
           ))}
         </tbody>
       </table>
-    </div>
-    </div>
+    </Modal>
   );
 }

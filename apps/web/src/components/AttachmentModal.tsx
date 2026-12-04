@@ -1,8 +1,9 @@
-import { useState, type ChangeEvent } from 'react';
+import { useState, type ChangeEvent, useId } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, API_ORIGIN } from '../lib/api';
 import { useAuth } from '../auth/AuthContext';
 import { useToast } from './Toast';
+import { Modal } from './Modal';
 
 function errMsg(e: unknown) {
   const m = (e as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -66,11 +67,11 @@ export function AttachmentModal({
 
   const niceParent = parentType.replace(/_/g, ' ');
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>
+          <h3 id={titleId} style={{ marginTop: 0 }}>
             Attach file
             <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>
               {' '}· {niceParent} #{parentId}{parentLabel ? ` — ${parentLabel}` : ''}
@@ -78,25 +79,25 @@ export function AttachmentModal({
           </h3>
 
           <div className="field">
-            <label>File</label>
+            <label htmlFor="attach-file">File</label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {filePath ? (
                 <a href={API_ORIGIN + filePath} target="_blank" rel="noreferrer" style={{ color: 'var(--primary-2)' }}>{fileName ?? filePath.split('/').pop()}</a>
               ) : null}
-              <input type="file" onChange={onPick} />
+              <input id="attach-file" type="file" onChange={onPick} />
               {busy && <span className="muted">uploading…</span>}
               {filePath ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFilePath(null); setFileName(null); }}>clear</button> : null}
             </div>
           </div>
 
           <div className="field">
-            <label>Invoice no (optional)</label>
-            <input className="input" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} placeholder="e.g. INV-2026-0042" />
+            <label htmlFor="attach-invoice-no-optional">Invoice no (optional)</label>
+            <input id="attach-invoice-no-optional" className="input" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} placeholder="e.g. INV-2026-0042" />
           </div>
 
           <div className="field">
-            <label>Note (optional)</label>
-            <input className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="short description" />
+            <label htmlFor="attach-note-optional">Note (optional)</label>
+            <input id="attach-note-optional" className="input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="short description" />
           </div>
 
           <div style={{ marginTop: 16 }}>
@@ -106,7 +107,6 @@ export function AttachmentModal({
             <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onClose}>Cancel</button>
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }

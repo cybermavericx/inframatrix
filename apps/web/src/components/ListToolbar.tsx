@@ -17,7 +17,7 @@ export function ListToolbar({ view, placeholder, extra }: { view: ListView; plac
   const sGroups = sv.state?.g?.length ?? 0;
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+      <div data-tour="search" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
         <input
           className="input"
           style={{ maxWidth: 340 }}

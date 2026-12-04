@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { MultiRefSelect } from './MultiRefSelect';
 import { useToast } from './Toast';
+import { Modal } from './Modal';
 
 function errMsg(e: unknown) {
   const m = (e as { response?: { data?: { message?: string | string[] } } }).response?.data?.message;
@@ -61,11 +62,11 @@ export function ReminderModal({
   const hasRecipient = userIds.length > 0 || groupIds.length > 0 || emailTo.trim().length > 0;
   const niceParent = parentType.replace(/_/g, ' ');
 
+  const titleId = useId();
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} titleId={titleId}>
         <div className="card-body">
-          <h3 style={{ marginTop: 0 }}>
+          <h3 id={titleId} style={{ marginTop: 0 }}>
             Add reminder
             <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>
               {' '}· {niceParent} #{parentId}{parentLabel ? ` — ${parentLabel}` : ''}
@@ -74,34 +75,34 @@ export function ReminderModal({
 
           <div className="grid-2">
             <div className="field col-span">
-              <label>Title</label>
-              <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Renew SSL certificate" />
+              <label htmlFor="reminder-title">Title</label>
+              <input id="reminder-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Renew SSL certificate" />
             </div>
             <div className="field">
-              <label>Remind on</label>
-              <input className="input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+              <label htmlFor="reminder-remind-on">Remind on</label>
+              <input id="reminder-remind-on" className="input" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
             </div>
             <div className="field">
-              <label>Repeat</label>
-              <select className="input" value={recurrence} onChange={(e) => setRecurrence(e.target.value)}>
+              <label htmlFor="reminder-repeat">Repeat</label>
+              <select id="reminder-repeat" className="input" value={recurrence} onChange={(e) => setRecurrence(e.target.value)}>
                 {['NONE', 'WEEKLY', 'MONTHLY', 'YEARLY'].map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </div>
             <div className="field col-span">
-              <label>Message</label>
-              <textarea className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} placeholder="e.g. Pay the hosting invoice / bill the client this month" />
+              <label htmlFor="reminder-message">Message</label>
+              <textarea id="reminder-message" className="input" rows={2} value={content} onChange={(e) => setContent(e.target.value)} placeholder="e.g. Pay the hosting invoice / bill the client this month" />
             </div>
             <div className="field">
-              <label>Recipients — users</label>
-              <MultiRefSelect endpoint="/users/lookup" labelKey="name" value={userIds} onChange={setUserIds} placeholder="search users…" />
+              <label id="reminder-users-label">Recipients — users</label>
+              <MultiRefSelect labelId="reminder-users-label" endpoint="/users/lookup" labelKey="name" value={userIds} onChange={setUserIds} placeholder="search users…" />
             </div>
             <div className="field">
-              <label>Recipients — groups</label>
-              <MultiRefSelect endpoint="/jobbag/reminder-groups" labelKey="name" value={groupIds} onChange={setGroupIds} placeholder="search groups…" />
+              <label id="reminder-groups-label">Recipients — groups</label>
+              <MultiRefSelect labelId="reminder-groups-label" endpoint="/jobbag/reminder-groups" labelKey="name" value={groupIds} onChange={setGroupIds} placeholder="search groups…" />
             </div>
             <div className="field col-span">
-              <label>Extra emails (comma-separated, optional)</label>
-              <input className="input" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="someone@example.com, other@example.com" />
+              <label htmlFor="reminder-extra-emails-comma">Extra emails (comma-separated, optional)</label>
+              <input id="reminder-extra-emails-comma" className="input" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="someone@example.com, other@example.com" />
             </div>
           </div>
 
@@ -114,7 +115,6 @@ export function ReminderModal({
             <button className="btn btn-ghost" style={{ marginLeft: 8 }} onClick={onClose}>Cancel</button>
           </div>
         </div>
-      </div>
-    </div>
+      </Modal>
   );
 }
